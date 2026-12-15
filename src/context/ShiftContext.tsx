@@ -290,7 +290,7 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const sendTestNotification = useCallback(() => {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     try {
-      new Notification('Kairo · Aviso de prueba', {
+      new Notification('Leson · Aviso de prueba', {
         body: 'Las notificaciones de turnos están activas en este dispositivo.',
       });
     } catch {

@@ -18,8 +18,8 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
       manifest: {
-        name: 'Kairo — Turnos y Nóminas IA',
-        short_name: 'Kairo',
+        name: 'Leson — Turnos y Nóminas IA',
+        short_name: 'Leson',
         description: 'Programa tus turnos laborales con avisos y analiza tus nóminas mensuales con IA para desglosar horas, pluses e impuestos.',
         theme_color: '#070a12',
         background_color: '#070a12',

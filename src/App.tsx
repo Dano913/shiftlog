@@ -32,11 +32,11 @@ const AppShell: React.FC = () => {
           <div className="flex items-center gap-2.5 px-2">
             <img
               src="./icon.svg?v=2"
-              alt="Kairo"
+              alt="Leson"
               className="h-9 w-9 rounded-xl shadow-lg shadow-sky-500/20"
             />
             <div>
-              <p className="text-base font-bold leading-tight text-slate-100">Kairo</p>
+              <p className="text-base font-bold leading-tight text-slate-100">Leson</p>
               <p className="text-[11px] text-slate-400">Turnos y Nóminas IA</p>
             </div>
           </div>
@@ -100,9 +100,9 @@ const AppShell: React.FC = () => {
       {/* Mobile Top Header */}
       <header className="md:hidden sticky top-0 z-20 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/95 px-4 py-3 backdrop-blur">
         <div className="flex items-center gap-2">
-          <img src="./icon.svg?v=2" alt="Kairo" className="h-8 w-8 rounded-lg" />
+          <img src="./icon.svg?v=2" alt="Leson" className="h-8 w-8 rounded-lg" />
           <div>
-            <p className="text-sm font-bold leading-tight">Kairo</p>
+            <p className="text-sm font-bold leading-tight">Leson</p>
             <p className="text-[10px] text-slate-400">Turnos y Nóminas IA</p>
           </div>
         </div>
