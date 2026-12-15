@@ -30,11 +30,13 @@ const AppShell: React.FC = () => {
       <aside className="hidden md:flex md:w-60 md:flex-col md:justify-between border-r border-slate-800/80 bg-slate-950/90 p-4 sticky top-0 h-screen">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 font-black text-white shadow-lg shadow-sky-500/20">
-              SL
-            </div>
+            <img
+              src="./icon.svg"
+              alt="Kairo"
+              className="h-9 w-9 rounded-xl shadow-lg shadow-sky-500/20"
+            />
             <div>
-              <p className="text-base font-bold leading-tight text-slate-100">ShiftLog</p>
+              <p className="text-base font-bold leading-tight text-slate-100">Kairo</p>
               <p className="text-[11px] text-slate-400">Turnos y Nóminas IA</p>
             </div>
           </div>
@@ -89,7 +91,7 @@ const AppShell: React.FC = () => {
             rel="noreferrer"
             className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-slate-100"
           >
-            <span>Abrir CashLog</span>
+            <span>Abrir Velt</span>
             <ExternalLink className="h-3.5 w-3.5 text-slate-500" />
           </a>
         </div>
@@ -98,11 +100,9 @@ const AppShell: React.FC = () => {
       {/* Mobile Top Header */}
       <header className="md:hidden sticky top-0 z-20 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/95 px-4 py-3 backdrop-blur">
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-xs font-black text-white">
-            SL
-          </div>
+          <img src="./icon.svg" alt="Kairo" className="h-8 w-8 rounded-lg" />
           <div>
-            <p className="text-sm font-bold leading-tight">ShiftLog</p>
+            <p className="text-sm font-bold leading-tight">Kairo</p>
             <p className="text-[10px] text-slate-400">Turnos y Nóminas IA</p>
           </div>
         </div>
@@ -112,7 +112,7 @@ const AppShell: React.FC = () => {
           rel="noreferrer"
           className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-300"
         >
-          CashLog
+          Velt
           <ExternalLink className="h-3 w-3" />
         </a>
       </header>

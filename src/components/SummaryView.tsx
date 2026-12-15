@@ -151,7 +151,7 @@ export const SummaryView: React.FC = () => {
           </h2>
           <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
             <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
-            Sincronizado con CashLog vía turnos_nominas.json
+            Sincronizado con Velt vía turnos_nominas.json
           </span>
         </div>
 
