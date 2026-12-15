@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <rect width="256" height="256" rx="56" fill="#09090b"/>
+  <rect x="16" y="16" width="224" height="224" rx="44" fill="url(#bg)" stroke="#27272a" stroke-width="4"/>
+  <!-- Calendar body -->
+  <rect x="54" y="68" width="148" height="132" rx="22" fill="#18181b" stroke="#38bdf8" stroke-width="9"/>
+  <path d="M54 108h148" stroke="#38bdf8" stroke-width="8"/>
+  <path d="M92 50v30M164 50v30" stroke="#38bdf8" stroke-width="10" stroke-linecap="round"/>
+  <!-- Clock badge -->
+  <circle cx="164" cy="162" r="34" fill="#09090b" stroke="#818cf8" stroke-width="9"/>
+  <path d="M164 146v18l12 8" stroke="#f4f4f5" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Shift dots -->
+  <circle cx="92" cy="144" r="7" fill="#10b981"/>
+  <circle cx="118" cy="144" r="7" fill="#f59e0b"/>
+  <circle cx="92" cy="170" r="7" fill="#818cf8"/>
+  <defs>
+    <linearGradient id="bg" x1="24" y1="24" x2="232" y2="232" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#18181b"/>
+      <stop offset="1" stop-color="#09090b"/>
+    </linearGradient>
+  </defs>
+</svg>
