@@ -10,7 +10,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'],
+      includeAssets: ['leson-hourglass-192.png', 'leson-hourglass-512.png', 'leson-hourglass-maskable-512.png', 'leson-hourglass-apple.png'],
       workbox: {
         skipWaiting: true,
         clientsClaim: true,
@@ -28,28 +28,22 @@ export default defineConfig({
         lang: 'es',
         icons: [
           {
-            src: 'icon-192.png',
+            src: 'leson-hourglass-192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: 'icon-512.png',
+            src: 'leson-hourglass-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: 'icon-maskable-512.png',
+            src: 'leson-hourglass-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
-          },
-          {
-            src: 'icon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
-            purpose: 'any',
           },
         ],
       },
