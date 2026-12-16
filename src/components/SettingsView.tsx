@@ -254,7 +254,7 @@ export const SettingsView: React.FC = () => {
         </div>
 
         <p className="text-xs text-slate-400">
-          Usa el mismo Gist privado que <strong>Velt</strong> y <strong>TicketLog</strong> para que tus horas y nóminas se compartan automáticamente entre PC, móvil y Velt.
+          Usa el mismo Gist privado que <strong>Velt</strong> y <strong>Cesto</strong> para que tus horas y nóminas se compartan automáticamente entre PC, móvil y Velt.
         </p>
 
         {/* 1-step pairing */}
