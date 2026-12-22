@@ -10,8 +10,8 @@ import type {
 import { SHIFT_TYPE_META } from '../types/shifts';
 import { createEmptyShiftState, createInitialShiftState, DEFAULT_RATES } from '../data/defaults';
 import { computeSummaryByMonth, getShiftStartDate, toYearMonth, uid } from '../utils/format';
-import { decodePairingCode, mergeShiftStates, pullShiftsGist, pushShiftsGist } from '../utils/sync';
-import { SESSION_KEYS, readSessionValue, writeSessionValue } from '../utils/syncCrypto';
+import { mergeShiftStates, pullShiftsSync, pushShiftsSync } from '../utils/sync';
+import { SESSION_KEYS, pairSyncDevice, readSessionValue, writeSessionValue } from '../utils/syncCrypto';
 
 const STORAGE_KEY = 'shiftlog_app_v1';
 const NOTIFIED_KEY = 'shiftlog_notified_v1';
@@ -42,22 +42,26 @@ interface ShiftContextValue {
   resetAllData: () => void;
   exportBackupJSON: () => string;
   importBackupJSON: (raw: string) => { ok: boolean; error?: string };
-  syncNow: (overrideToken?: string, overrideGistId?: string) => Promise<{ ok: boolean; message: string }>;
+  syncNow: () => Promise<{ ok: boolean; message: string }>;
   applyPairingCode: (rawCode: string) => Promise<{ ok: boolean; message: string }>;
 }
 
 const ShiftContext = createContext<ShiftContextValue | null>(null);
 
 function applySessionSecrets(state: ShiftAppState): ShiftAppState {
-  const sessionToken = readSessionValue(SESSION_KEYS.githubToken);
   const sessionAi = readSessionValue(AI_KEY_SESSION);
-  const legacyToken = state.settings.githubToken?.trim();
   const legacyAi = state.settings.aiApiKey?.trim();
-  const githubToken = sessionToken || legacyToken || undefined;
   const aiApiKey = sessionAi || legacyAi || undefined;
-  if (githubToken && !sessionToken) writeSessionValue(SESSION_KEYS.githubToken, githubToken);
   if (aiApiKey && !sessionAi) writeSessionValue(AI_KEY_SESSION, aiApiKey);
-  return { ...state, settings: { ...state.settings, githubToken, aiApiKey } };
+  return {
+    ...state,
+    settings: {
+      ...state.settings,
+      githubToken: undefined,
+      gistId: undefined,
+      aiApiKey,
+    },
+  };
 }
 
 function loadState(): ShiftAppState {
@@ -126,14 +130,19 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   stateRef.current = state;
   const skipNextPushRef = useRef(false);
   const pushTimerRef = useRef<number | null>(null);
+  const syncVersionRef = useRef<number | null>(null);
 
   useEffect(() => {
-    writeSessionValue(SESSION_KEYS.githubToken, state.settings.githubToken?.trim() ?? '');
     writeSessionValue(AI_KEY_SESSION, state.settings.aiApiKey?.trim() ?? '');
     try {
       const persisted = {
         ...state,
-        settings: { ...state.settings, githubToken: undefined, aiApiKey: undefined },
+        settings: {
+          ...state.settings,
+          githubToken: undefined,
+          gistId: undefined,
+          aiApiKey: undefined,
+        },
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
     } catch {
@@ -152,98 +161,75 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, []);
 
-  const syncNow = useCallback(
-    async (
-      overrideToken?: string,
-      overrideGistId?: string
-    ): Promise<{ ok: boolean; message: string }> => {
-      const cur = stateRef.current;
-      const token = (overrideToken ?? cur.settings.githubToken ?? '').trim();
-      const gistId = (overrideGistId ?? cur.settings.gistId ?? '').trim();
+  const syncNow = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    const cur = stateRef.current;
+    const token = readSessionValue(SESSION_KEYS.syncToken).trim();
+    const passphrase = readSessionValue(SESSION_KEYS.syncPassphrase).trim();
+    if (!token) {
+      return {
+        ok: false,
+        message: 'Empareja este dispositivo en Ajustes con un código de un solo uso.',
+      };
+    }
+    if (!passphrase) {
+      return {
+        ok: false,
+        message: 'Configura la frase de cifrado de sincronización en Ajustes (solo se guarda en esta pestaña).',
+      };
+    }
 
-      const passphrase = readSessionValue(SESSION_KEYS.syncPassphrase).trim();
-      if (!token) {
-        return { ok: false, message: 'Introduce tu GitHub Token (permiso gist) en Ajustes.' };
-      }
-      if (!passphrase) {
-        return {
-          ok: false,
-          message: 'Configura la frase de cifrado de sincronización en Ajustes (solo se guarda en esta pestaña).',
-        };
-      }
+    setCloudStatus('syncing');
+    setCloudMessage('Sincronizando con Personal OS...');
 
-      setCloudStatus('syncing');
-      setCloudMessage('Sincronizando con GitHub Gist...');
+    const pulled = await pullShiftsSync(token, passphrase);
+    if (!pulled.ok) {
+      setCloudStatus('error');
+      const msg = pulled.error ?? 'Error al leer los datos remotos.';
+      setCloudMessage(msg);
+      return { ok: false, message: msg };
+    }
 
-      if (gistId) {
-        const pulled = await pullShiftsGist(token, gistId, passphrase);
-        if (!pulled.ok) {
-          setCloudStatus('error');
-          setCloudMessage(pulled.error ?? 'Error al leer el Gist.');
-          return { ok: false, message: pulled.error ?? 'Error al leer el Gist.' };
-        }
+    const merged = pulled.state ? mergeShiftStates(cur, pulled.state) : cur;
+    const baseVersion = pulled.notInitialized ? 0 : pulled.version ?? 0;
+    const pushed = await pushShiftsSync(token, merged, passphrase, baseVersion);
+    if (!pushed.ok) {
+      setCloudStatus('error');
+      const msg = pushed.error ?? 'Error al guardar en el servicio de sincronización.';
+      setCloudMessage(msg);
+      return { ok: false, message: msg };
+    }
 
-        const merged = pulled.state
-          ? mergeShiftStates(
-              { ...cur, settings: { ...cur.settings, githubToken: token, gistId } },
-              pulled.state
-            )
-          : { ...cur, settings: { ...cur.settings, githubToken: token, gistId } };
-
-        const pushed = await pushShiftsGist(token, gistId, merged, passphrase);
-        if (!pushed.ok) {
-          setCloudStatus('error');
-          setCloudMessage(pushed.error ?? 'Error al guardar en GitHub Gist.');
-          return { ok: false, message: pushed.error ?? 'Error al guardar en GitHub Gist.' };
-        }
-
-        skipNextPushRef.current = true;
-        setState(merged);
-        setCloudStatus('synced');
-        const syncMsg = pulled.legacyPlaintext
-          ? 'Sincronizado y migrado a formato cifrado (turnos_nominas.json)'
-          : 'Sincronizado con GitHub Gist (turnos_nominas.json, cifrado)';
-        setCloudMessage(syncMsg);
-        return { ok: true, message: pulled.legacyPlaintext ? 'Sincronizado y migrado a cifrado.' : 'Sincronizado correctamente.' };
-      }
-
-      const created = await pushShiftsGist(token, '', cur, passphrase);
-      if (!created.ok || !created.gistId) {
-        setCloudStatus('error');
-        setCloudMessage(created.error ?? 'No se pudo crear el Gist.');
-        return { ok: false, message: created.error ?? 'No se pudo crear el Gist.' };
-      }
-
-      skipNextPushRef.current = true;
-      setState((prev) => ({
-        ...prev,
-        settings: { ...prev.settings, githubToken: token, gistId: created.gistId },
-      }));
-      setCloudStatus('synced');
-      setCloudMessage('Gist privado creado y sincronizado');
-      return { ok: true, message: 'Gist privado creado y sincronizado.' };
-    },
-    []
-  );
+    skipNextPushRef.current = true;
+    syncVersionRef.current = pushed.version ?? null;
+    setState(merged);
+    setCloudStatus('synced');
+    const migrated = Boolean(pulled.legacyPlaintext);
+    setCloudMessage(
+      migrated
+        ? 'Sincronizado y cifrado en Personal OS'
+        : 'Sincronizado con Personal OS (turnos)'
+    );
+    return { ok: true, message: migrated ? 'Sincronizado y migrado a cifrado.' : 'Sincronizado correctamente.' };
+  }, []);
 
   // Pull on mount if configured
   useEffect(() => {
-    const { githubToken, gistId, autoCloudSync } = stateRef.current.settings;
+    const { autoCloudSync } = stateRef.current.settings;
     if (
       autoCloudSync &&
-      githubToken &&
-      gistId &&
+      readSessionValue(SESSION_KEYS.syncToken).trim() &&
       readSessionValue(SESSION_KEYS.syncPassphrase).trim()
     ) {
-      void syncNow(githubToken, gistId);
+      void syncNow();
     }
   }, [syncNow]);
 
   // Debounced auto-push on state changes
   useEffect(() => {
-    const { githubToken, gistId, autoCloudSync } = state.settings;
+    const { autoCloudSync } = state.settings;
+    const token = readSessionValue(SESSION_KEYS.syncToken).trim();
     const passphrase = readSessionValue(SESSION_KEYS.syncPassphrase).trim();
-    if (!autoCloudSync || !githubToken || !gistId || !passphrase) return;
+    if (!autoCloudSync || !token || !passphrase) return;
     if (skipNextPushRef.current) {
       skipNextPushRef.current = false;
       return;
@@ -252,10 +238,11 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
     pushTimerRef.current = window.setTimeout(() => {
       setCloudStatus('syncing');
-      void pushShiftsGist(githubToken, gistId, stateRef.current, passphrase).then((res) => {
+      void pushShiftsSync(token, stateRef.current, passphrase, syncVersionRef.current ?? 0).then((res) => {
         if (res.ok) {
+          syncVersionRef.current = res.version ?? syncVersionRef.current;
           setCloudStatus('synced');
-          setCloudMessage('Guardado en GitHub Gist');
+          setCloudMessage('Guardado en Personal OS');
         } else {
           setCloudStatus('error');
           setCloudMessage(res.error ?? 'Error al sincronizar');
@@ -266,7 +253,7 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
     };
-  }, [state.shifts, state.payslips, state.updatedAt, state.settings.autoCloudSync, state.settings.githubToken, state.settings.gistId]);
+  }, [state.shifts, state.payslips, state.updatedAt, state.settings.autoCloudSync]);
 
   // Browser notification scheduler (checks every 60s for upcoming shifts inside reminder window)
   useEffect(() => {
@@ -448,6 +435,7 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       settings: {
         ...stateRef.current.settings,
         githubToken: undefined,
+        gistId: undefined,
         aiApiKey: undefined,
       },
     };
@@ -482,32 +470,17 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const applyPairingCode = useCallback(
     async (rawCode: string): Promise<{ ok: boolean; message: string }> => {
-      try {
-        const decoded = decodePairingCode(rawCode);
-        const patch: Partial<ShiftSettings> = {
-          gistId: decoded.gistId,
-          autoCloudSync: true,
-        };
-        if (decoded.legacyToken) patch.githubToken = decoded.legacyToken;
-        updateSettings(patch);
-        if (decoded.isLegacy) {
-          return {
-            ok: true,
-            message:
-              'Código antiguo: incluía tu token y se ha importado. Rota ese token y genera un código nuevo (solo Gist ID). Pulsa Sincronizar ahora.',
-          };
-        }
-        return {
-          ok: true,
-          message:
-            'Gist vinculado (solo Gist ID). Introduce tu token de GitHub y la frase de cifrado en este dispositivo y pulsa Sincronizar ahora.',
-        };
-      } catch (err) {
-        return {
-          ok: false,
-          message: err instanceof Error ? err.message : 'Código de emparejamiento inválido.',
-        };
+      const paired = await pairSyncDevice(rawCode);
+      if (!paired.ok || !paired.token) {
+        return { ok: false, message: paired.error ?? 'No se pudo emparejar el dispositivo.' };
       }
+      writeSessionValue(SESSION_KEYS.syncToken, paired.token);
+      updateSettings({ autoCloudSync: true });
+      const scopes = paired.scopes?.length ? paired.scopes.join(', ') : 'sin alcances';
+      return {
+        ok: true,
+        message: `Dispositivo emparejado (${scopes}). Configura la frase de cifrado y pulsa Sincronizar ahora.`,
+      };
     },
     [updateSettings]
   );

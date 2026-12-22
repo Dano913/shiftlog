@@ -9,7 +9,7 @@
 ## 2. Scope and risk
 
 - **Critical flows**: cálculo de horas/nocturnas/festivos/extras y salario,
-  desglose de nóminas, import/export, sync/merge Gist y pairing.
+  desglose de nóminas, import/export, sync Personal OS / merge y pairing.
 - **Main risks**: errores en cálculos salariales, pérdida de turnos/nóminas
   en sync last-write-wins, fuga de token/datos sensibles.
 - **Out of scope (actual)**: E2E de navegador, extracción real con IA/PDF y
@@ -21,10 +21,9 @@
   (445 ms); PWA precachea 10 entradas; avisos de chunks >500 kB
   (`pdf.worker` 1.232,30 kB, `index` 600,06 kB / 151,15 kB gzip).
 - **Lint**: no configurado todavía.
-- **Unit tests (sync)**: `npm test` (`src/utils/syncCrypto.test.ts`, runner nativo de Node 24, 11 tests):
-  pairing v2 sin token, prefijos cruzados, legacy v1, rechazo de códigos inválidos, AES-GCM
-  ida/vuelta, sal/IV únicos, frase incorrecta/manipulación, sobre/legacy y `schemaVersion`.
-  Resultado 2026-12-22: **11 passed (~1.0 s)**.
+- **Unit tests (sync)**: `npm test` (`src/utils/syncCrypto.test.ts`, runner nativo de Node 24, 12 tests):
+  pairing/cifrado AES-GCM (ida/vuelta, sal/IV únicos, manipulación, legacy, `schemaVersion`) y cliente API de sync (pairing, GET/PUT, conflicto).
+  Resultado 2026-12-22: **12 passed (~1.0 s)**.
 - **Unit tests (lógica de app)**: pendientes; candidatos `utils/format.ts` (cálculos),
   `utils/sync.ts` (merge/pairing) y parsers de `payslipAI.ts` con fixtures.
 - **Manual**: validación UI/nóminas pendiente.
@@ -36,7 +35,7 @@ Configurados en `.pos-quality.json` y ejecutables con
 
 | Gate | Command | Evidence 2026-12-22 |
 |---|---|---|
-| test | `npm test` | 11 passed, ~1.0 s |
+| test | `npm test` | 12 passed, ~1.0 s |
 | build | `npm run build` | exit 0, 445 ms |
 
 Comprobaciones del framework: proyecto registrado, Git, secretos, `.env` no

@@ -77,7 +77,7 @@ const AppShell: React.FC = () => {
             />
             <span>
               {cloudStatus === 'synced'
-                ? 'Gist sincronizado'
+                ? 'Personal OS sincronizado'
                 : cloudStatus === 'syncing'
                 ? 'Sincronizando...'
                 : cloudStatus === 'error'

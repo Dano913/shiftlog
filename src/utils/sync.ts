@@ -3,17 +3,15 @@ import { computeSummaryByMonth } from './format';
 import {
   SYNC_SCHEMA_VERSION,
   assertSupportedSchemaVersion,
-  decodePairingCodeAny,
   decryptRemoteJson,
-  encodePairingCodeV2,
-  serializeEncryptedJson,
-  type DecodedPairingCode,
+  encryptPayload,
+  syncApiGet,
+  syncApiPut,
 } from './syncCrypto';
 
-export const SHIFTS_GIST_FILENAME = 'turnos_nominas.json';
-const PAIR_PREFIX = 'SHIFTLOGPAIR:';
+export const SYNC_APP_ID = 'shifts';
 
-function sanitizeForGist(state: ShiftAppState): ShiftAppState & { schemaVersion: number } {
+function sanitizeForSync(state: ShiftAppState): ShiftAppState & { schemaVersion: number } {
   return {
     schemaVersion: SYNC_SCHEMA_VERSION,
     module: 'shifts',
@@ -27,18 +25,10 @@ function sanitizeForGist(state: ShiftAppState): ShiftAppState & { schemaVersion:
     settings: {
       ...state.settings,
       githubToken: undefined,
+      gistId: undefined,
       aiApiKey: undefined,
     },
   };
-}
-
-/** El código v2 solo transfiere el Gist ID (nunca el token ni la frase). */
-export function encodePairingCode(gistId: string): string {
-  return encodePairingCodeV2(PAIR_PREFIX, gistId);
-}
-
-export function decodePairingCode(raw: string): DecodedPairingCode {
-  return decodePairingCodeAny(raw);
 }
 
 export function mergeShiftStates(local: ShiftAppState, remote: ShiftAppState): ShiftAppState {
@@ -82,128 +72,85 @@ export function mergeShiftStates(local: ShiftAppState, remote: ShiftAppState): S
       ...remote.settings,
       ...local.settings,
       rates,
-      githubToken: local.settings.githubToken,
-      gistId: local.settings.gistId || remote.settings.gistId,
+      githubToken: undefined,
+      gistId: undefined,
       aiApiKey: local.settings.aiApiKey,
     },
   };
 }
 
-function ghHeaders(token: string): Record<string, string> {
-  return {
-    Authorization: `Bearer ${token.trim()}`,
-    Accept: 'application/vnd.github+json',
-    'Content-Type': 'application/json',
-  };
-}
-
-export interface GistSyncResult {
+export interface SyncResult {
   ok: boolean;
   state?: ShiftAppState;
-  gistId?: string;
+  version?: number;
   notInitialized?: boolean;
   legacyPlaintext?: boolean;
+  conflict?: boolean;
+  currentVersion?: number;
   error?: string;
 }
 
-export async function pushShiftsGist(
+export async function pushShiftsSync(
   token: string,
-  gistId: string,
   state: ShiftAppState,
-  passphrase: string
-): Promise<GistSyncResult> {
-  if (!token.trim()) return { ok: false, error: 'Introduce tu GitHub Token (permiso gist).' };
+  passphrase: string,
+  baseVersion?: number
+): Promise<SyncResult> {
   if (!passphrase.trim()) {
     return { ok: false, error: 'Configura la frase de cifrado de sincronización en Ajustes.' };
   }
-  const safe = sanitizeForGist({ ...state, settings: { ...state.settings, gistId } });
-
-  let content: string;
+  const safe = sanitizeForSync(state);
+  let payload: unknown;
   try {
-    content = await serializeEncryptedJson(safe, passphrase);
+    payload = await encryptPayload(safe, passphrase);
   } catch (err) {
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'No se pudo cifrar el contenido.',
     };
   }
-
-  if (!gistId.trim()) {
-    try {
-      const res = await fetch('https://api.github.com/gists', {
-        method: 'POST',
-        headers: ghHeaders(token),
-        body: JSON.stringify({
-          description: 'Ecosistema Personal — Datos privados cifrados (Turnos, Tickets, Finanzas)',
-          public: false,
-          files: {
-            [SHIFTS_GIST_FILENAME]: { content },
-          },
-        }),
-      });
-      if (!res.ok) return { ok: false, error: `Error GitHub (${res.status}).` };
-      const data = (await res.json()) as { id?: string };
-      if (!data.id) return { ok: false, error: 'GitHub no devolvió Gist ID.' };
-      return { ok: true, gistId: data.id };
-    } catch {
-      return { ok: false, error: 'Sin conexión con GitHub.' };
-    }
+  const res = await syncApiPut(token, SYNC_APP_ID, SYNC_SCHEMA_VERSION, payload, baseVersion);
+  if (!res.ok) {
+    return {
+      ok: false,
+      conflict: res.conflict,
+      currentVersion: res.currentVersion,
+      error: res.error,
+    };
   }
-
-  try {
-    const res = await fetch(`https://api.github.com/gists/${gistId.trim()}`, {
-      method: 'PATCH',
-      headers: ghHeaders(token),
-      body: JSON.stringify({
-        files: {
-          [SHIFTS_GIST_FILENAME]: { content },
-        },
-      }),
-    });
-    if (!res.ok) return { ok: false, error: `Error al guardar en Gist (${res.status}).` };
-    return { ok: true, gistId: gistId.trim() };
-  } catch {
-    return { ok: false, error: 'Sin conexión con GitHub.' };
-  }
+  return { ok: true, version: res.version };
 }
 
-export async function pullShiftsGist(
+export async function pullShiftsSync(
   token: string,
-  gistId: string,
   passphrase: string
-): Promise<GistSyncResult> {
-  if (!token.trim() || !gistId.trim()) return { ok: false, error: 'Falta Token o Gist ID.' };
-  let content = '';
-  try {
-    const res = await fetch(`https://api.github.com/gists/${gistId.trim()}`, {
-      method: 'GET',
-      headers: ghHeaders(token),
-      cache: 'no-store',
-    });
-    if (!res.ok) return { ok: false, error: `Error al leer Gist (${res.status}).` };
-    const data = (await res.json()) as { files?: Record<string, { content?: string }> };
-    const fileObj = data.files?.[SHIFTS_GIST_FILENAME];
-    if (!fileObj?.content) return { ok: true, notInitialized: true, gistId: gistId.trim() };
-    content = fileObj.content;
-  } catch {
-    return { ok: false, error: 'Sin conexión con GitHub.' };
-  }
-
+): Promise<SyncResult> {
+  const res = await syncApiGet(token, SYNC_APP_ID);
+  if (!res.ok) return { ok: false, error: res.error };
+  if (res.notFound) return { ok: true, notInitialized: true, version: 0 };
   let remote: ShiftAppState;
   let legacyPlaintext = false;
   try {
-    const parsed = await decryptRemoteJson<ShiftAppState>(content, passphrase);
+    const parsed = await decryptRemoteJson<ShiftAppState>(
+      JSON.stringify(res.payload),
+      passphrase
+    );
     assertSupportedSchemaVersion(parsed.data);
     remote = parsed.data;
     legacyPlaintext = parsed.legacyPlaintext;
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'No se pudo descifrar el Gist.',
+      error: err instanceof Error ? err.message : 'No se pudo descifrar el contenido remoto.',
     };
   }
   if (!remote || !Array.isArray(remote.shifts)) {
-    return { ok: false, error: 'Formato inválido en turnos_nominas.json.' };
+    return { ok: false, error: 'Formato inválido en los datos de Turnos.' };
   }
-  return { ok: true, state: remote, gistId: gistId.trim(), legacyPlaintext };
+  return {
+    ok: true,
+    state: remote,
+    version: res.version,
+    legacyPlaintext,
+  };
 }

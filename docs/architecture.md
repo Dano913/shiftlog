@@ -19,7 +19,7 @@
 - **Estado**: `ShiftContext.tsx` (~499) con `localStorage` (`shiftlog_app_v1`,
   `shiftlog_notified_v1`).
 - **Lógica**: `utils/format.ts` (~273; horas/nóminas), `utils/payslipAI.ts`
-  (~544; extracción de nóminas), `utils/sync.ts` (~176; Gist y pairing).
+  (~544; extracción de nóminas), `utils/sync.ts` (+176; sync Personal OS y merge).
 - **Datos/tipos**: `data/defaults.ts` (~196), `types/shifts.ts` (~166).
 - **Despliegue**: GitHub Pages vía `publicar.sh` (`gh-pages`, `push --force`);
   PWA con service worker.
@@ -28,34 +28,26 @@
 
 | Component | Responsibility | Inputs/Outputs | Notes |
 |---|---|---|---|
-| `ShiftContext` | Estado global, turnos, nóminas, persistencia y sync | localStorage / Gist | Lógica de negocio a testear |
+| `ShiftContext` | Estado global, turnos, nóminas, persistencia y sync | localStorage / API Personal OS | Lógica de negocio a testear |
 | `ShiftsView` | Calendario/cuadrante y edición de turnos | Turnos del contexto | Monolito a dividir |
 | `PayslipsView` | Alta/visualización de nóminas y desglose | PDF/imagen/manual | Usa `payslipAI` opcional |
 | `utils/format` | Cálculo de horas, festivos, extras y salario | Turnos/ajustes | Candidato a tests |
-| `utils/sync` | Merge Gist y pairing Base64 | JSON local/Gist | Rediseño de seguridad pendiente |
+| `utils/sync` | Merge de estados y sync versionado | JSON local / API Personal OS | Cifrado AES-GCM en cliente |
 | `utils/payslipAI` | Extracción con IA/PDF | Documento/clave IA | Privacidad a documentar |
 
 ## 4. Data and security
 
-- Persistencia local en navegador; export/import JSON manual; PWA cachea
-  assets y datos de la app.
-- Gist privado compartido con Velt (`turnos_nominas.json`) y Cesto/Velt
-  (mismo token/Gist); merge por `updatedAt`/`deletedIds` (last-write-wins).
-- Riesgos: token GitHub y API keys de IA en `localStorage`; código de
-  emparejamiento `*PAIR:` en Base64 con `{token, gistId}` (no cifrado); datos
-  de nóminas en Gist sin cifrado; PDFs enviados a proveedores IA de terceros
-  si se activa.
-- Sin secretos en Git; `backend/.env` no aplica; backup = Gist/localStorage
-  fuera de `backup-nucleo`.
-
-- **Fase 1 ADR-007 (2026-12-22)**: pairing v2 (`SHIFTLOGPAIR:`) solo con `{v:2, g}` (sin token); códigos legacy v1 aceptados temporalmente con aviso; contenido del Gist cifrado AES-GCM/PBKDF2-SHA256 con sobre versionado `pos-sync` (`schemaVersion: 1`); token y clave IA y frase de cifrado se guardan solo en `sessionStorage` (se migran desde `localStorage` y se eliminan de ahí). Lector PDF local por defecto; IA de nóminas opt-in por análisis.
+- Persistencia local en navegador; export/import JSON manual; PWA offline.
+- **Sync Personal OS (Fase 2 ADR-007/ADR-008)**: `POST /auth/pair` con código de un solo uso generado en el PC (`pos sync pair --device "..." --scope shifts`) → token de dispositivo con scopes guardado solo en `sessionStorage`; `GET/PUT /sync/shifts` versionado (`baseVersion` → 409) con payload cifrado AES-GCM 256 + PBKDF2-SHA256 (sobre `pos-sync` v1, `schemaVersion: 1`) y frase de cifrado en `sessionStorage` (misma en Leson/Cesto/Velt para compartir datos). La app ya no usa GitHub Gist ni tokens de terceros. clave IA sigue solo en `sessionStorage`.
+- Servicio backend: `https://cachyos-dano.taildff672.ts.net:11443` (Tailscale, solo tailnet), auth central mínima, tokens revocables y auditoría (ver `docs/architecture/sync-service.md` del framework).
+- Riesgos residuales: token/frase y clave IA en `sessionStorage` (se pierden al cerrar la pestaña; exposición ante XSS mientras siga abierta); PDFs de nóminas a IA de terceros solo con opt-in; sin OIDC/MFA ni PostgreSQL todavía (evolución Fase 3/4).
 
 ## 5. Quality attributes
 
 | Attribute | Approach | Verification |
 |---|---|---|
 | Maintainability | TypeScript + build Vite/PWA | Gate build |
-| Reliability | Merge Gist y backup JSON | Manual; tests pendientes |
+| Reliability | Merge de estados y backup JSON | Manual; tests pendientes |
 | Security | Revisión/rediseño sync y claves IA | Propuesta pendiente |
 | Performance | PWA; bundle principal 593,82 kB (149,09 kB gzip) | Aviso build >500 kB |
 
@@ -63,8 +55,8 @@
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Pairing Base64 expone token/Gist | Alto | Rediseño sync/pairing (propuesta común) |
-| Datos/nóminas sin cifrar en Gist | Alto | Cifrado cliente o backend propio |
+| Token/frase en sesión expuestos ante XSS | Medio | sessionStorage + HTTPS Tailscale; no persistir en localStorage |
+| Datos/nóminas en tránsito/reposo | Medio | TLS Tailscale + cifrado AES-GCM cliente |
 | Sin lint ni tests | Medio | Añadir oxlint/Vitest en próxima tarea |
 | Monolitos (`PayslipsView`, `ShiftsView`, `payslipAI`) | Medio | Refactor incremental con tests |
 | `publicar.sh` force push | Medio | Solo con aprobación y remoto verificado |

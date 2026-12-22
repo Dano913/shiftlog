@@ -52,7 +52,7 @@
 |---|---|---|---|
 | NFR-001 | Maintainability | Build TypeScript/Vite sin errores | `npm run build` |
 | NFR-002 | Reliability | Datos locales persistentes y backup | Prueba manual/tests pendientes |
-| NFR-003 | Security | Sin secretos en Git; pairing v2 sin token; Gist cifrado AES-GCM; token/clave IA/frase solo en sesión | `pos project verify shiftlog`; tests `syncCrypto` |
+| NFR-003 | Security | Sin secretos en Git; pairing de un solo uso; sync Personal OS cifrado AES-GCM; token/clave IA/frase solo en sesión | `pos project verify shiftlog`; tests `syncCrypto` |
 | NFR-004 | Privacy | Documentar qué nóminas se envían a IA de terceros | Revisión pendiente |
 
 ## 6. Data requirements

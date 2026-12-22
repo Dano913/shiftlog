@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
 import {
   Bell,
-  Check,
   Cloud,
-  Copy,
   Download,
   KeyRound,
   Link2,
@@ -13,7 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useShifts } from '../context/ShiftContext';
-import { encodePairingCode, SHIFTS_GIST_FILENAME } from '../utils/sync';
+import { SYNC_APP_ID } from '../utils/sync';
 import { SESSION_KEYS, readSessionValue, writeSessionValue } from '../utils/syncCrypto';
 
 export const SettingsView: React.FC = () => {
@@ -35,18 +33,16 @@ export const SettingsView: React.FC = () => {
   } = useShifts();
 
   const [aiKeyInput, setAiKeyInput] = useState(state.settings.aiApiKey ?? '');
-  const [tokenInput, setTokenInput] = useState(state.settings.githubToken ?? '');
-  const [gistInput, setGistInput] = useState(state.settings.gistId ?? '');
   const [passphraseInput, setPassphraseInput] = useState(
     readSessionValue(SESSION_KEYS.syncPassphrase)
   );
   const [pairInput, setPairInput] = useState('');
+  const [paired, setPaired] = useState(Boolean(readSessionValue(SESSION_KEYS.syncToken).trim()));
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
-  const [copiedPair, setCopiedPair] = useState(false);
 
   const handleSaveAIKey = () => {
     updateSettings({ aiApiKey: aiKeyInput.trim() || undefined });
-    setStatusFeedback('Clave IA guardada solo en esta pestaña (se borra al cerrarla; no va al Gist).');
+    setStatusFeedback('Clave IA guardada solo en esta pestaña (se borra al cerrarla; no se sube al servidor).');
   };
 
   const handlePassphraseChange = (value: string) => {
@@ -54,12 +50,8 @@ export const SettingsView: React.FC = () => {
     writeSessionValue(SESSION_KEYS.syncPassphrase, value.trim());
   };
 
-  const handleConnectGist = async () => {
-    updateSettings({
-      githubToken: tokenInput.trim() || undefined,
-      gistId: gistInput.trim() || undefined,
-    });
-    const res = await syncNow(tokenInput.trim(), gistInput.trim());
+  const handleSyncNow = async () => {
+    const res = await syncNow();
     setStatusFeedback(res.message);
   };
 
@@ -67,15 +59,10 @@ export const SettingsView: React.FC = () => {
     if (!pairInput.trim()) return;
     const res = await applyPairingCode(pairInput.trim());
     setStatusFeedback(res.message);
-    if (res.ok) setPairInput('');
-  };
-
-  const handleCopyPair = () => {
-    if (!state.settings.gistId) return;
-    const code = encodePairingCode(state.settings.gistId);
-    void navigator.clipboard?.writeText(code);
-    setCopiedPair(true);
-    setTimeout(() => setCopiedPair(false), 2000);
+    if (res.ok) {
+      setPairInput('');
+      setPaired(true);
+    }
   };
 
   const handleDownloadBackup = () => {
@@ -103,7 +90,7 @@ export const SettingsView: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-100">Ajustes</h1>
         <p className="text-xs text-slate-400">
-          Configura tu clave IA para nóminas, tarifas por hora, avisos y sincronización con tu Gist compartido.
+          Configura tu clave IA para nóminas, tarifas por hora, avisos y sincronización con Personal OS.
         </p>
       </div>
 
@@ -123,7 +110,7 @@ export const SettingsView: React.FC = () => {
           Pega tu clave de <strong>Groq</strong> (<code>gsk_...</code>, gratis),{' '}
           <strong>Google Gemini</strong> (<code>AIza...</code> / <code>AQ....</code>),{' '}
           <strong>OpenRouter</strong> (<code>sk-or-...</code>) u <strong>OpenAI</strong> (<code>sk-...</code>).
-          Se guarda solo en esta pestaña (sessionStorage), nunca en localStorage ni en el Gist. Por defecto las nóminas PDF se leen en local; la IA solo interviene si la activas al analizar.
+          Se guarda solo en esta pestaña (sessionStorage), nunca en localStorage ni en el servidor de sync. Por defecto las nóminas PDF se leen en local; la IA solo interviene si la activas al analizar.
         </p>
         <div className="flex flex-wrap gap-2">
           <input
@@ -248,22 +235,25 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. GitHub Gist Sync */}
+      {/* 4. Personal OS Sync */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Cloud className="h-5 w-5 text-sky-400" />
             <h2 className="text-base font-bold text-slate-100">
-              Sincronización compartida (GitHub Gist)
+              Sincronización Personal OS (cifrada)
             </h2>
           </div>
           <span className="text-xs text-slate-400">
-            Archivo: <code>{SHIFTS_GIST_FILENAME}</code>
+            App: <code>{SYNC_APP_ID}</code> · {paired ? 'dispositivo emparejado' : 'sin emparejar'}
           </span>
         </div>
 
         <p className="text-xs text-slate-400">
-          Usa el mismo Gist privado que <strong>Velt</strong> y <strong>Cesto</strong> con la misma <strong>frase de cifrado</strong> (los datos se guardan cifrados AES-GCM). El token de GitHub y la frase se introducen en cada dispositivo y no se comparten en el código de emparejamiento.
+          Sincroniza con el servicio propio de Personal OS (HTTPS por Tailscale) usando un
+          <strong> código de emparejamiento de un solo uso</strong> generado en el PC con
+          <code> pos sync pair --device "..." --scope shifts</code>. El token de dispositivo y la frase
+          de cifrado viven solo en esta pestaña; los datos se cifran AES-GCM en cliente.
         </p>
 
         <div>
@@ -278,76 +268,41 @@ export const SettingsView: React.FC = () => {
             className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
           />
           <p className="mt-1 text-[11px] text-slate-500">
-            Obligatoria para leer/escribir el Gist. Si la pierdes, no podrás descifrar los datos remotos; guarda una copia en Vaultwarden.
+            Obligatoria para leer/escribir en el servicio. Si la pierdes, no podrás descifrar los datos remotos; guarda una copia en Vaultwarden.
           </p>
         </div>
 
-        {/* 1-step pairing */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2">
           <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
             <Link2 className="h-3.5 w-3.5 text-sky-400" />
-            Emparejar Gist (código v2: solo transfiere el Gist ID, nunca el token)
+            Emparejar este dispositivo con un código de un solo uso
           </label>
           <div className="flex flex-wrap gap-2">
             <input
               type="password"
               value={pairInput}
               onChange={(e) => setPairInput(e.target.value)}
-              placeholder="CASHLOGPAIR:... / TICKETLOGPAIR:... / SHIFTLOGPAIR:..."
+              placeholder="XXXX-XXXX-XXXX"
               className="flex-1 min-w-[200px] rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100"
             />
             <button
               onClick={() => void handleApplyPair()}
               className="rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400"
             >
-              Conectar
+              Emparejar
             </button>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">GitHub Token (permiso gist; solo en esta pestaña)</label>
-            <input
-              type="password"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              placeholder="ghp_..."
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">Gist ID (vacío para crear uno)</label>
-            <input
-              type="text"
-              value={gistInput}
-              onChange={(e) => setGistInput(e.target.value)}
-              placeholder="ID del Gist compartido"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
-            />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => void handleConnectGist()}
+            onClick={() => void handleSyncNow()}
             disabled={cloudStatus === 'syncing'}
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${cloudStatus === 'syncing' ? 'animate-spin' : ''}`} />
             Sincronizar ahora
           </button>
-
-          {state.settings.gistId && (
-            <button
-              onClick={handleCopyPair}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-            >
-              {copiedPair ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-              {copiedPair ? 'Código copiado' : 'Copiar código de emparejamiento'}
-            </button>
-          )}
-
           {cloudMessage && <span className="text-xs text-slate-400">{cloudMessage}</span>}
         </div>
       </section>
