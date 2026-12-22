@@ -18,10 +18,14 @@
 ## 3. Test levels
 
 - **Build**: `npm run build` (`tsc -b && vite build`) — OK el 2026-12-22
-  (438 ms); PWA precachea 10 entradas; avisos de chunks >500 kB
-  (`pdf.worker` 1.232,30 kB, `index` 593,82 kB / 149,09 kB gzip).
+  (445 ms); PWA precachea 10 entradas; avisos de chunks >500 kB
+  (`pdf.worker` 1.232,30 kB, `index` 600,06 kB / 151,15 kB gzip).
 - **Lint**: no configurado todavía.
-- **Unit tests**: no existen; candidatos `utils/format.ts` (cálculos),
+- **Unit tests (sync)**: `npm test` (`src/utils/syncCrypto.test.ts`, runner nativo de Node 24, 11 tests):
+  pairing v2 sin token, prefijos cruzados, legacy v1, rechazo de códigos inválidos, AES-GCM
+  ida/vuelta, sal/IV únicos, frase incorrecta/manipulación, sobre/legacy y `schemaVersion`.
+  Resultado 2026-12-22: **11 passed (~1.0 s)**.
+- **Unit tests (lógica de app)**: pendientes; candidatos `utils/format.ts` (cálculos),
   `utils/sync.ts` (merge/pairing) y parsers de `payslipAI.ts` con fixtures.
 - **Manual**: validación UI/nóminas pendiente.
 
@@ -32,7 +36,8 @@ Configurados en `.pos-quality.json` y ejecutables con
 
 | Gate | Command | Evidence 2026-12-22 |
 |---|---|---|
-| build | `npm run build` | exit 0, 438 ms |
+| test | `npm test` | 11 passed, ~1.0 s |
+| build | `npm run build` | exit 0, 445 ms |
 
 Comprobaciones del framework: proyecto registrado, Git, secretos, `.env` no
 trackeado, `git diff --check`, documentación mínima.
@@ -41,6 +46,7 @@ trackeado, `git diff --check`, documentación mínima.
 
 ```bash
 cd ~/Documentos/GitHub/shiftlog
+npm test
 npm run build
 cd ~/personal-os-engineering
 ./pos project verify shiftlog
@@ -62,6 +68,6 @@ cd ~/personal-os-engineering
   salarial/horas incorrecto; alta si expone token/Gist.
 - **Pending coverage**:
   - Añadir oxlint y gate `lint`.
-  - Tests unitarios de `format.ts` y `sync.ts` (incluido pairing/merge).
+  - Tests unitarios de `format.ts` y de merge en `sync.ts` (pairing/cifrado ya cubiertos en `syncCrypto.test.ts`).
   - Fixtures de nóminas para parser local (sin IA).
   - Validación manual UI/PWA y CI futuro.

@@ -11,9 +11,11 @@ import { SHIFT_TYPE_META } from '../types/shifts';
 import { createEmptyShiftState, createInitialShiftState, DEFAULT_RATES } from '../data/defaults';
 import { computeSummaryByMonth, getShiftStartDate, toYearMonth, uid } from '../utils/format';
 import { decodePairingCode, mergeShiftStates, pullShiftsGist, pushShiftsGist } from '../utils/sync';
+import { SESSION_KEYS, readSessionValue, writeSessionValue } from '../utils/syncCrypto';
 
 const STORAGE_KEY = 'shiftlog_app_v1';
 const NOTIFIED_KEY = 'shiftlog_notified_v1';
+const AI_KEY_SESSION = 'pos_leson_ai_key';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
@@ -46,12 +48,26 @@ interface ShiftContextValue {
 
 const ShiftContext = createContext<ShiftContextValue | null>(null);
 
+function applySessionSecrets(state: ShiftAppState): ShiftAppState {
+  const sessionToken = readSessionValue(SESSION_KEYS.githubToken);
+  const sessionAi = readSessionValue(AI_KEY_SESSION);
+  const legacyToken = state.settings.githubToken?.trim();
+  const legacyAi = state.settings.aiApiKey?.trim();
+  const githubToken = sessionToken || legacyToken || undefined;
+  const aiApiKey = sessionAi || legacyAi || undefined;
+  if (githubToken && !sessionToken) writeSessionValue(SESSION_KEYS.githubToken, githubToken);
+  if (aiApiKey && !sessionAi) writeSessionValue(AI_KEY_SESSION, aiApiKey);
+  return { ...state, settings: { ...state.settings, githubToken, aiApiKey } };
+}
+
 function loadState(): ShiftAppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialShiftState();
+    if (!raw) return applySessionSecrets(createInitialShiftState());
     const parsed = JSON.parse(raw) as Partial<ShiftAppState>;
-    if (!parsed || !Array.isArray(parsed.shifts)) return createInitialShiftState();
+    if (!parsed || !Array.isArray(parsed.shifts)) {
+      return applySessionSecrets(createInitialShiftState());
+    }
     const base = createEmptyShiftState();
     const parsedSettings = (parsed.settings ?? {}) as Partial<ShiftSettings>;
     const rates: HourlyRates = {
@@ -60,7 +76,7 @@ function loadState(): ShiftAppState {
     };
     const shifts = parsed.shifts;
     const payslips = Array.isArray(parsed.payslips) ? parsed.payslips : [];
-    return {
+    return applySessionSecrets({
       ...base,
       ...parsed,
       shifts,
@@ -71,9 +87,9 @@ function loadState(): ShiftAppState {
         ...parsedSettings,
         rates,
       },
-    };
+    });
   } catch {
-    return createInitialShiftState();
+    return applySessionSecrets(createInitialShiftState());
   }
 }
 
@@ -112,8 +128,14 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const pushTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    writeSessionValue(SESSION_KEYS.githubToken, state.settings.githubToken?.trim() ?? '');
+    writeSessionValue(AI_KEY_SESSION, state.settings.aiApiKey?.trim() ?? '');
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const persisted = {
+        ...state,
+        settings: { ...state.settings, githubToken: undefined, aiApiKey: undefined },
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
     } catch {
       // ignore quota errors
     }
@@ -139,15 +161,22 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const token = (overrideToken ?? cur.settings.githubToken ?? '').trim();
       const gistId = (overrideGistId ?? cur.settings.gistId ?? '').trim();
 
+      const passphrase = readSessionValue(SESSION_KEYS.syncPassphrase).trim();
       if (!token) {
         return { ok: false, message: 'Introduce tu GitHub Token (permiso gist) en Ajustes.' };
+      }
+      if (!passphrase) {
+        return {
+          ok: false,
+          message: 'Configura la frase de cifrado de sincronización en Ajustes (solo se guarda en esta pestaña).',
+        };
       }
 
       setCloudStatus('syncing');
       setCloudMessage('Sincronizando con GitHub Gist...');
 
       if (gistId) {
-        const pulled = await pullShiftsGist(token, gistId);
+        const pulled = await pullShiftsGist(token, gistId, passphrase);
         if (!pulled.ok) {
           setCloudStatus('error');
           setCloudMessage(pulled.error ?? 'Error al leer el Gist.');
@@ -161,7 +190,7 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             )
           : { ...cur, settings: { ...cur.settings, githubToken: token, gistId } };
 
-        const pushed = await pushShiftsGist(token, gistId, merged);
+        const pushed = await pushShiftsGist(token, gistId, merged, passphrase);
         if (!pushed.ok) {
           setCloudStatus('error');
           setCloudMessage(pushed.error ?? 'Error al guardar en GitHub Gist.');
@@ -171,11 +200,14 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         skipNextPushRef.current = true;
         setState(merged);
         setCloudStatus('synced');
-        setCloudMessage('Sincronizado con GitHub Gist (turnos_nominas.json)');
-        return { ok: true, message: 'Sincronizado correctamente.' };
+        const syncMsg = pulled.legacyPlaintext
+          ? 'Sincronizado y migrado a formato cifrado (turnos_nominas.json)'
+          : 'Sincronizado con GitHub Gist (turnos_nominas.json, cifrado)';
+        setCloudMessage(syncMsg);
+        return { ok: true, message: pulled.legacyPlaintext ? 'Sincronizado y migrado a cifrado.' : 'Sincronizado correctamente.' };
       }
 
-      const created = await pushShiftsGist(token, '', cur);
+      const created = await pushShiftsGist(token, '', cur, passphrase);
       if (!created.ok || !created.gistId) {
         setCloudStatus('error');
         setCloudMessage(created.error ?? 'No se pudo crear el Gist.');
@@ -197,7 +229,12 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Pull on mount if configured
   useEffect(() => {
     const { githubToken, gistId, autoCloudSync } = stateRef.current.settings;
-    if (autoCloudSync && githubToken && gistId) {
+    if (
+      autoCloudSync &&
+      githubToken &&
+      gistId &&
+      readSessionValue(SESSION_KEYS.syncPassphrase).trim()
+    ) {
       void syncNow(githubToken, gistId);
     }
   }, [syncNow]);
@@ -205,7 +242,8 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Debounced auto-push on state changes
   useEffect(() => {
     const { githubToken, gistId, autoCloudSync } = state.settings;
-    if (!autoCloudSync || !githubToken || !gistId) return;
+    const passphrase = readSessionValue(SESSION_KEYS.syncPassphrase).trim();
+    if (!autoCloudSync || !githubToken || !gistId || !passphrase) return;
     if (skipNextPushRef.current) {
       skipNextPushRef.current = false;
       return;
@@ -214,7 +252,7 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
     pushTimerRef.current = window.setTimeout(() => {
       setCloudStatus('syncing');
-      void pushShiftsGist(githubToken, gistId, stateRef.current).then((res) => {
+      void pushShiftsGist(githubToken, gistId, stateRef.current, passphrase).then((res) => {
         if (res.ok) {
           setCloudStatus('synced');
           setCloudMessage('Guardado en GitHub Gist');
@@ -445,9 +483,25 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const applyPairingCode = useCallback(
     async (rawCode: string): Promise<{ ok: boolean; message: string }> => {
       try {
-        const { token, gistId } = decodePairingCode(rawCode);
-        updateSettings({ githubToken: token, gistId, autoCloudSync: true });
-        return await syncNow(token, gistId);
+        const decoded = decodePairingCode(rawCode);
+        const patch: Partial<ShiftSettings> = {
+          gistId: decoded.gistId,
+          autoCloudSync: true,
+        };
+        if (decoded.legacyToken) patch.githubToken = decoded.legacyToken;
+        updateSettings(patch);
+        if (decoded.isLegacy) {
+          return {
+            ok: true,
+            message:
+              'Código antiguo: incluía tu token y se ha importado. Rota ese token y genera un código nuevo (solo Gist ID). Pulsa Sincronizar ahora.',
+          };
+        }
+        return {
+          ok: true,
+          message:
+            'Gist vinculado (solo Gist ID). Introduce tu token de GitHub y la frase de cifrado en este dispositivo y pulsa Sincronizar ahora.',
+        };
       } catch (err) {
         return {
           ok: false,
@@ -455,7 +509,7 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       }
     },
-    [syncNow, updateSettings]
+    [updateSettings]
   );
 
   return (

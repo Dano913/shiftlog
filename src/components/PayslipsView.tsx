@@ -68,6 +68,7 @@ function emptyDraft(): DraftForm {
 export const PayslipsView: React.FC = () => {
   const { state, setActiveTab, addPayslip, updatePayslip, deletePayslip } = useShifts();
   const hasApiKey = Boolean(state.settings.aiApiKey?.trim());
+  const [useAI, setUseAI] = useState(false);
 
   const [draft, setDraft] = useState<DraftForm | null>(null);
   const [rawText, setRawText] = useState('');
@@ -100,7 +101,7 @@ export const PayslipsView: React.FC = () => {
       const { draft: parsed, warning } = await analyzePayslipDocument({
         file: input.file,
         rawText: input.rawText,
-        aiApiKey: state.settings.aiApiKey,
+        aiApiKey: useAI ? state.settings.aiApiKey : undefined,
         onProgress: (m) => setProgressMsg(m),
       });
       if (warning) setWarningMsg(warning);
@@ -257,6 +258,19 @@ export const PayslipsView: React.FC = () => {
 
       {/* Upload Box */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-4">
+        {hasApiKey && (
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={useAI}
+              onChange={(e) => setUseAI(e.target.checked)}
+              className="mt-0.5 accent-sky-500"
+            />
+            <span>
+              Usar IA para analizar esta nómina (opcional). Al activarlo, el PDF/imagen se envía al proveedor externo configurado. Sin marcar, se usa solo el lector local de PDF.
+            </span>
+          </label>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="group flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-sky-500/35 bg-sky-500/5 p-6 text-center transition hover:border-sky-400 hover:bg-sky-500/10">
             <input
@@ -271,9 +285,9 @@ export const PayslipsView: React.FC = () => {
               Subir nómina (PDF o Foto)
             </span>
             <span className="mt-1 text-xs text-slate-400">
-              {hasApiKey
-                ? 'Se analizará automáticamente con tu clave IA'
-                : 'PDF con lector local · Añade clave IA para fotos y desglose completo'}
+              {hasApiKey && useAI
+                ? 'Se analizará con IA (se envía la nómina al proveedor configurado)'
+                : 'Lector local de PDF por defecto · Activa IA abajo para fotos/desglose completo'}
             </span>
           </label>
 
