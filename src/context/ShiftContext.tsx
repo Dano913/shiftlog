@@ -166,16 +166,16 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const token = readSessionValue(SESSION_KEYS.syncToken).trim();
     const passphrase = readSessionValue(SESSION_KEYS.syncPassphrase).trim();
     if (!token) {
-      return {
-        ok: false,
-        message: 'Empareja este dispositivo en Ajustes con un código de un solo uso.',
-      };
+      const msg = 'Empareja este dispositivo en Ajustes con un código de un solo uso.';
+      setCloudStatus('error');
+      setCloudMessage(msg);
+      return { ok: false, message: msg };
     }
     if (!passphrase) {
-      return {
-        ok: false,
-        message: 'Configura la frase de cifrado de sincronización en Ajustes (solo se guarda en esta pestaña).',
-      };
+      const msg = 'Configura la frase de cifrado de sincronización en Ajustes (solo se guarda en esta pestaña).';
+      setCloudStatus('error');
+      setCloudMessage(msg);
+      return { ok: false, message: msg };
     }
 
     setCloudStatus('syncing');

@@ -304,6 +304,11 @@ export const SettingsView: React.FC = () => {
             Sincronizar ahora
           </button>
           {cloudMessage && <span className="text-xs text-slate-400">{cloudMessage}</span>}
+          {statusFeedback && (
+            <span className={`text-xs ${statusFeedback.toLowerCase().includes('emparejado') ? 'text-emerald-300' : 'text-slate-300'}`}>
+              {statusFeedback}
+            </span>
+          )}
         </div>
       </section>
 
