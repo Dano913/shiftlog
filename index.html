@@ -2,17 +2,34 @@
 <html lang="es" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" sizes="192x192" href="./leson-hourglass-192.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./leson-hourglass-apple.png" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg?v=2" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./leson-globe-192.png?v=2" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./leson-globe-apple.png?v=2" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#070a12" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Leson" />
     <meta
       name="description"
-      content="Leson — Programador de turnos laborales con avisos y análisis IA de nóminas mensuales."
+      content="Leson — Programador de turnos laborales y análisis de nóminas mensuales."
     />
-    <title>Leson — Turnos &amp; Nóminas IA</title>
+    <title>Leson — Turnos y Nóminas</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('leson_theme');
+          if (t === 'light') {
+            document.documentElement.dataset.theme = 'light';
+            document.documentElement.classList.remove('dark');
+            var m = document.querySelector('meta[name="theme-color"]');
+            if (m) m.setAttribute('content', '#f5f0e6');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-zinc-950 text-zinc-100 antialiased selection:bg-sky-500/30 selection:text-sky-200">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
