@@ -139,14 +139,14 @@ export const PayslipsView: React.FC = () => {
     debugExtractedText?: string;
   }) => {
     setEditingId(draft.id ?? null);
-    setEmployer(draft.employer || 'Prosegur');
+    setEmployer('Prosegur');
     setMonth(draft.month || selectedMonth);
     setDate(draft.date || toISODate());
     setGrossSalary(draft.grossSalary ? String(draft.grossSalary) : '');
     setNetSalary(draft.netSalary ? String(draft.netSalary) : '');
-    setIrpfAmount(draft.irpfAmount ? String(draft.irpfAmount) : '');
-    setIrpfPercent(draft.irpfPercent ? String(draft.irpfPercent) : '');
-    setSocialSecurityAmount(draft.socialSecurityAmount ? String(draft.socialSecurityAmount) : '');
+    setIrpfAmount(String(draft.irpfAmount ?? 0));
+    setIrpfPercent(String(draft.irpfPercent ?? 0));
+    setSocialSecurityAmount(String(draft.socialSecurityAmount ?? 0));
     setTotalHours(draft.totalHours ? String(draft.totalHours) : '');
     setNightHours(draft.nightHours ? String(draft.nightHours) : '');
     setHolidayHours(draft.holidayHours ? String(draft.holidayHours) : '');

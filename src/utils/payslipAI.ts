@@ -391,8 +391,7 @@ function hydratePayslipAI(
   });
 
   return {
-    employer:
-      typeof raw.employer === 'string' && raw.employer.trim() ? raw.employer.trim() : 'Mi Empresa',
+    employer: 'Prosegur',
     month,
     date,
     grossSalary: Math.max(0, Number(raw.grossSalary) || 0),
@@ -466,7 +465,7 @@ export async function analyzePayslipDocument(params: {
 
   return {
     draft: {
-      employer: '',
+      employer: 'Prosegur',
       month: todayISO.slice(0, 7),
       date: todayISO,
       grossSalary: 0,

@@ -296,7 +296,7 @@ export function parsePayslipTextOffline(
   todayISO = toISODate()
 ): OfflineParsedPayslip {
   const { month, date } = detectPeriodFromText(rawText, todayISO);
-  const employer = /prosegur/i.test(rawText) ? 'Prosegur' : 'Mi Empresa';
+  const employer = 'Prosegur';
 
   // 1. Extraer líneas de conceptos (ignorando filas de empresa)
   const lines = rawText
@@ -405,9 +405,12 @@ export function parsePayslipTextOffline(
     rawText.match(/neto[^\d]*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})/i);
 
   const irpfRowM = rawText.match(
-    /base\s+mes\s+i\.?r\.?p\.?f\.?[^\d]{0,20}(\d{1,3}(?:\.\d{3})*,\d{2})[^\d]{0,15}(\d{1,2},\d{2})[^\d]{0,15}(\d{1,3}(?:\.\d{3})*,\d{2})/i
+    /base\s+mes\s+i\.?\s*r\.?\s*p\.?\s*f\.?[^\d]{0,30}(\d{1,3}(?:\.\d{3})*,\d{2})[^\d]{0,20}(\d{1,2},\d{2})[^\d]{0,20}(\d{1,3}(?:\.\d{3})*,\d{2})/i
   );
-  const irpfPctFallback = rawText.match(/i\.?r\.?p\.?f\.?[^\d%]{0,25}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
+  const irpfConceptM = rawText.match(
+    /(?:retenci[oó]n|descuento|tributaci[oó]n)\s+i\.?\s*r\.?\s*p\.?\s*f\.?[^\d]{0,25}(?:(\d{1,2},\d{2})[^\d]{0,20})?(\d{1,3}(?:\.\d{3})*,\d{2})/i
+  );
+  const irpfPctFallback = rawText.match(/i\.?\s*r\.?\s*p\.?\s*f\.?[^\d%]{0,25}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
 
   const ssDiscountLineM = rawText.match(
     /descuento\s+seguridad\s+social[^\d]{0,25}(\d{1,3}(?:\.\d{3})*,\d{2})/i
@@ -424,11 +427,15 @@ export function parsePayslipTextOffline(
 
   const irpfPercent = irpfRowM
     ? parseEsNum(irpfRowM[2])
+    : irpfConceptM?.[1]
+    ? parseEsNum(irpfConceptM[1])
     : irpfPctFallback
     ? parseEsNum(irpfPctFallback[1])
     : 0;
   const irpfAmount = irpfRowM
     ? parseEsNum(irpfRowM[3])
+    : irpfConceptM?.[2]
+    ? parseEsNum(irpfConceptM[2])
     : grossSalary > 0 && irpfPercent > 0
     ? round2((grossSalary * irpfPercent) / 100)
     : 0;
