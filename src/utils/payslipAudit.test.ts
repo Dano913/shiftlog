@@ -5,6 +5,7 @@ import {
   auditPayslip,
   explainPayslipConcept,
   parsePayslipTextOffline,
+  reconstructPdfLines,
 } from './payslipAudit.ts';
 
 // Texto sintético de prueba (cifras ficticias, mismo layout tabular)
@@ -84,4 +85,36 @@ test('auditPayslip cruza horas contra turnos registrados del mes y avisa diferen
 test('explainPayslipConcept devuelve explicación legible en español', () => {
   const msg = explainPayslipConcept('Plus Nocturnidad', 'nocturnidad');
   assert.ok(msg.toLowerCase().includes('nocturna'));
+});
+
+test('reconstructPdfLines reconstruye filas visuales desde un PDF emitido columna a columna', () => {
+  // Simula un PDF tabular que emite primero toda la columna de etiquetas y luego las de números
+  const scrambledSpans = [
+    { str: 'Salario Base', x: 40, y: 500 },
+    { str: 'Plus Nocturnidad', x: 40, y: 480 },
+    { str: '40,0000', x: 260, y: 500 },
+    { str: '5,0000', x: 260, y: 480 },
+    { str: '10,000000', x: 340, y: 500 },
+    { str: '1,000000', x: 340, y: 480 },
+    { str: '400,00', x: 420, y: 500 },
+    { str: '5,00', x: 420, y: 480 },
+    { str: 'CONTING. GENERALES', x: 40, y: 600 },
+    { str: '500,00', x: 160, y: 600 },
+    { str: '4,85', x: 210, y: 600 },
+    { str: '24,25', x: 260, y: 600 },
+    { str: 'BASE MES I.R.P.F', x: 320, y: 600 },
+    { str: '500,00', x: 420, y: 600 },
+    { str: '0,00', x: 470, y: 600 },
+    { str: '0,00', x: 510, y: 600 },
+  ];
+  const lines = reconstructPdfLines(scrambledSpans);
+  assert.equal(lines[0], 'CONTING. GENERALES 500,00 4,85 24,25 BASE MES I.R.P.F 500,00 0,00 0,00');
+  assert.equal(lines[1], 'Salario Base 40,0000 10,000000 400,00');
+  assert.equal(lines[2], 'Plus Nocturnidad 5,0000 1,000000 5,00');
+
+  const parsed = parsePayslipTextOffline(lines.join('\n'), '2026-10-31');
+  assert.equal(parsed.totalHours, 40);
+  assert.equal(parsed.nightHours, 5);
+  assert.equal(parsed.socialSecurityAmount, 24.25);
+  assert.equal(parsed.concepts.filter((c) => c.category !== 'deduccion').length, 2);
 });

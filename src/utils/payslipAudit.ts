@@ -6,6 +6,47 @@ import type {
 } from '../types/shifts.ts';
 import { calculateShiftHours, toISODate, uid } from './format.ts';
 
+export interface PdfTextSpan {
+  str: string;
+  x: number;
+  y: number;
+}
+
+/**
+ * Reconstruye líneas visuales reales a partir de fragmentos PDF (que suelen venir
+ * ordenados columna a columna en nóminas SAP/Prosegur): agrupa por coordenada Y
+ * (tolerancia 4 pt) y ordena cada fila de izquierda a derecha por coordenada X.
+ */
+export function reconstructPdfLines(spans: PdfTextSpan[], yTolerance = 4): string[] {
+  const valid = spans.filter((s) => s.str.trim().length > 0);
+  if (valid.length === 0) return [];
+
+  // Ordenar de arriba hacia abajo (Y descendente en coordenadas PDF)
+  const sortedByY = [...valid].sort((a, b) => b.y - a.y || a.x - b.x);
+  const rows: Array<{ y: number; items: PdfTextSpan[] }> = [];
+
+  for (const span of sortedByY) {
+    const match = rows.find((r) => Math.abs(r.y - span.y) <= yTolerance);
+    if (match) {
+      match.items.push(span);
+    } else {
+      rows.push({ y: span.y, items: [span] });
+    }
+  }
+
+  return rows
+    .sort((a, b) => b.y - a.y)
+    .map((row) =>
+      row.items
+        .sort((a, b) => a.x - b.x)
+        .map((i) => i.str.trim())
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    )
+    .filter(Boolean);
+}
+
 export interface PayslipAuditCheck {
   id: string;
   status: 'ok' | 'warn' | 'error';

@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import type { PayslipConcept, PayslipConceptCategory } from '../types/shifts';
 import { toISODate, uid } from './format';
-import { parsePayslipTextOffline } from './payslipAudit';
+import { parsePayslipTextOffline, reconstructPdfLines, type PdfTextSpan } from './payslipAudit';
 
 export interface ParsedPayslipDraft {
   employer: string;
@@ -137,21 +137,17 @@ export async function extractPdfText(file: File): Promise<string> {
   for (let p = 1; p <= Math.min(doc.numPages, 4); p++) {
     const page = await doc.getPage(p);
     const content = await page.getTextContent();
-    let lastY: number | null = null;
-    let cur = '';
+    const spans: PdfTextSpan[] = [];
     for (const item of content.items) {
-      if ('str' in item) {
-        const y = Math.round(item.transform[5] ?? 0);
-        if (lastY !== null && Math.abs(y - lastY) > 4) {
-          if (cur.trim()) lines.push(cur.trim());
-          cur = item.str;
-        } else {
-          cur += (cur ? ' ' : '') + item.str;
-        }
-        lastY = y;
+      if ('str' in item && item.str.trim()) {
+        spans.push({
+          str: item.str,
+          x: Number(item.transform[4] ?? 0),
+          y: Number(item.transform[5] ?? 0),
+        });
       }
     }
-    if (cur.trim()) lines.push(cur.trim());
+    lines.push(...reconstructPdfLines(spans));
   }
   return lines.join('\n');
 }
