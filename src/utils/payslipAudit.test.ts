@@ -6,6 +6,7 @@ import {
   explainPayslipConcept,
   parsePayslipTextOffline,
   reconstructPdfLines,
+  reconstructPdfLinesFromTransforms,
 } from './payslipAudit.ts';
 
 // Texto sintético de prueba (cifras ficticias, mismo layout tabular)
@@ -117,4 +118,22 @@ test('reconstructPdfLines reconstruye filas visuales desde un PDF emitido column
   assert.equal(parsed.nightHours, 5);
   assert.equal(parsed.socialSecurityAmount, 24.25);
   assert.equal(parsed.concepts.filter((c) => c.category !== 'deduccion').length, 2);
+});
+
+test('reconstructPdfLinesFromTransforms reconstruye nóminas rotadas 90° en página vertical', () => {
+  // Simula viewport estándar [1, 0, 0, -1, 0, 842] con texto rotado 90° antihorario (a=0, b=10 en PDF -> b=-10 en viewport)
+  const viewport = [1, 0, 0, -1, 0, 842];
+  const rotatedItems = [
+    // Fila 1 (top = x 100): Salario Base (izq = y_pdf 100) ... 400,00 (der = y_pdf 500)
+    { str: 'Salario Base', transform: [0, 10, -10, 0, 100, 100] },
+    { str: '40,0000', transform: [0, 10, -10, 0, 100, 300] },
+    { str: '10,000000', transform: [0, 10, -10, 0, 100, 400] },
+    { str: '400,00', transform: [0, 10, -10, 0, 100, 500] },
+    // Fila 2 (bottom = x 400): NETO A PERCIBIR ... 367,50
+    { str: 'NETO A PERCIBIR', transform: [0, 10, -10, 0, 400, 350] },
+    { str: '367,50', transform: [0, 10, -10, 0, 400, 500] },
+  ];
+  const lines = reconstructPdfLinesFromTransforms(rotatedItems, viewport);
+  assert.equal(lines[0], 'Salario Base 40,0000 10,000000 400,00');
+  assert.equal(lines[1], 'NETO A PERCIBIR 367,50');
 });

@@ -12,6 +12,85 @@ export interface PdfTextSpan {
   y: number;
 }
 
+export interface PdfTransformItem {
+  str: string;
+  transform: number[];
+}
+
+export function multiplyTransformMatrix(
+  m1: readonly number[],
+  m2: readonly number[]
+): [number, number, number, number, number, number] {
+  const a1 = m1[0] ?? 1;
+  const b1 = m1[1] ?? 0;
+  const c1 = m1[2] ?? 0;
+  const d1 = m1[3] ?? 1;
+  const e1 = m1[4] ?? 0;
+  const f1 = m1[5] ?? 0;
+
+  const a2 = m2[0] ?? 1;
+  const b2 = m2[1] ?? 0;
+  const c2 = m2[2] ?? 0;
+  const d2 = m2[3] ?? 1;
+  const e2 = m2[4] ?? 0;
+  const f2 = m2[5] ?? 0;
+
+  return [
+    a1 * a2 + c1 * b2,
+    b1 * a2 + d1 * b2,
+    a1 * c2 + c1 * d2,
+    b1 * c2 + d1 * d2,
+    a1 * e2 + c1 * f2 + e1,
+    b1 * e2 + d1 * f2 + f1,
+  ];
+}
+
+/**
+ * Normaliza los items de pdfjs usando la matriz del viewport (maneja /Rotate 0/90/180/270)
+ * y detecta si el texto está rotado ±90° sobre página vertical (muy común en nóminas SAP/Prosegur).
+ */
+export function reconstructPdfLinesFromTransforms(
+  items: PdfTransformItem[],
+  viewportTransform: readonly number[],
+  yTolerance = 4
+): string[] {
+  const projected = items
+    .filter((i) => i.str.trim().length > 0 && i.transform.length >= 6)
+    .map((i) => {
+      const tx = multiplyTransformMatrix(viewportTransform, i.transform);
+      return { str: i.str, a: tx[0], b: tx[1], x: tx[4], y: tx[5] };
+    });
+
+  if (projected.length === 0) return [];
+
+  let horizCount = 0;
+  let rotUpCount = 0; // texto de abajo hacia arriba (b < 0)
+  let rotDownCount = 0; // texto de arriba hacia abajo (b > 0)
+  for (const p of projected) {
+    if (Math.abs(p.a) >= Math.abs(p.b)) {
+      horizCount++;
+    } else if (p.b < 0) {
+      rotUpCount++;
+    } else {
+      rotDownCount++;
+    }
+  }
+
+  let spans: PdfTextSpan[];
+  if (horizCount >= rotUpCount && horizCount >= rotDownCount) {
+    // Texto horizontal en viewport: X izq->der, Y arriba->abajo (invertimos Y para orden descendente)
+    spans = projected.map((p) => ({ str: p.str, x: p.x, y: -p.y }));
+  } else if (rotUpCount >= rotDownCount) {
+    // Rotado 90° antihorario: línea avanza en -Y, filas avanzan de izq a der (+X -> invertimos)
+    spans = projected.map((p) => ({ str: p.str, x: -p.y, y: -p.x }));
+  } else {
+    // Rotado 90° horario: línea avanza en +Y, filas avanzan de der a izq (-X -> +X descendente)
+    spans = projected.map((p) => ({ str: p.str, x: p.y, y: p.x }));
+  }
+
+  return reconstructPdfLines(spans, yTolerance);
+}
+
 /**
  * Reconstruye líneas visuales reales a partir de fragmentos PDF (que suelen venir
  * ordenados columna a columna en nóminas SAP/Prosegur): agrupa por coordenada Y

@@ -1,7 +1,11 @@
 import { GoogleGenAI } from '@google/genai';
 import type { PayslipConcept, PayslipConceptCategory } from '../types/shifts';
 import { toISODate, uid } from './format';
-import { parsePayslipTextOffline, reconstructPdfLines, type PdfTextSpan } from './payslipAudit';
+import {
+  parsePayslipTextOffline,
+  reconstructPdfLinesFromTransforms,
+  type PdfTransformItem,
+} from './payslipAudit';
 
 export interface ParsedPayslipDraft {
   employer: string;
@@ -20,6 +24,7 @@ export interface ParsedPayslipDraft {
   aiSummary: string;
   sourceEngine: 'ai' | 'offline-pdf';
   usedModel?: string;
+  debugExtractedText?: string;
 }
 
 const PAYSLIP_AI_PROMPT = `Eres un experto laboralista y analista de nóminas en España.
@@ -136,18 +141,18 @@ export async function extractPdfText(file: File): Promise<string> {
 
   for (let p = 1; p <= Math.min(doc.numPages, 4); p++) {
     const page = await doc.getPage(p);
+    const viewport = page.getViewport({ scale: 1 });
     const content = await page.getTextContent();
-    const spans: PdfTextSpan[] = [];
+    const items: PdfTransformItem[] = [];
     for (const item of content.items) {
-      if ('str' in item && item.str.trim()) {
-        spans.push({
+      if ('str' in item && item.str.trim() && Array.isArray(item.transform)) {
+        items.push({
           str: item.str,
-          x: Number(item.transform[4] ?? 0),
-          y: Number(item.transform[5] ?? 0),
+          transform: item.transform.map(Number),
         });
       }
     }
-    lines.push(...reconstructPdfLines(spans));
+    lines.push(...reconstructPdfLinesFromTransforms(items, viewport.transform));
   }
   return lines.join('\n');
 }
@@ -421,6 +426,7 @@ export async function analyzePayslipDocument(params: {
   let base64Data: string | undefined;
   let extractedText = params.rawText?.trim() ?? '';
 
+  let pdfExtractError: string | null = null;
   if (params.file) {
     params.onProgress?.('Leyendo archivo de nómina...');
     const prep = await prepareFile(params.file);
@@ -431,8 +437,8 @@ export async function analyzePayslipDocument(params: {
       params.onProgress?.('Extrayendo texto del PDF...');
       try {
         extractedText = await extractPdfText(params.file);
-      } catch {
-        // Vision/PDF AI fallback
+      } catch (err) {
+        pdfExtractError = err instanceof Error ? err.message : 'Error al extraer texto del PDF.';
       }
     }
   }
@@ -450,7 +456,12 @@ export async function analyzePayslipDocument(params: {
   }
 
   if (extractedText) {
-    return { draft: parsePayslipOffline(extractedText, todayISO) };
+    return {
+      draft: {
+        ...parsePayslipOffline(extractedText, todayISO),
+        debugExtractedText: extractedText,
+      },
+    };
   }
 
   return {
@@ -471,7 +482,8 @@ export async function analyzePayslipDocument(params: {
       aiSummary: '',
       sourceEngine: 'offline-pdf',
     },
-    warning:
-      'Para analizar fotos o desglosar todos los conceptos automáticamente, pega tu clave de IA (Groq, Gemini, OpenRouter u OpenAI) en Ajustes.',
+    warning: pdfExtractError
+      ? `No se pudo leer el texto del PDF (${pdfExtractError}). Si es una imagen escaneada, pega una clave de IA en Ajustes o rellena los campos manualmente.`
+      : 'Este archivo no contiene texto seleccionable (puede ser una foto o PDF escaneado). Rellena los campos o usa una clave de IA en Ajustes.',
   };
 }

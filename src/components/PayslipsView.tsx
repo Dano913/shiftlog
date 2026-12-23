@@ -78,6 +78,7 @@ export const PayslipsView: React.FC = () => {
   const [concepts, setConcepts] = useState<PayslipConcept[]>([]);
   const [aiSummary, setAiSummary] = useState('');
   const [notes, setNotes] = useState('');
+  const [debugPdfText, setDebugPdfText] = useState<string | null>(null);
 
   const sortedPayslips = useMemo(
     () => [...state.payslips].sort((a, b) => b.month.localeCompare(a.month)),
@@ -135,6 +136,7 @@ export const PayslipsView: React.FC = () => {
     concepts: PayslipConcept[];
     aiSummary?: string;
     notes?: string;
+    debugExtractedText?: string;
   }) => {
     setEditingId(draft.id ?? null);
     setEmployer(draft.employer || 'Prosegur');
@@ -152,6 +154,7 @@ export const PayslipsView: React.FC = () => {
     setConcepts(draft.concepts ?? []);
     setAiSummary(draft.aiSummary ?? '');
     setNotes(draft.notes ?? '');
+    setDebugPdfText(draft.debugExtractedText ?? null);
     setModalOpen(true);
   };
 
@@ -932,6 +935,18 @@ export const PayslipsView: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {debugPdfText && (
+                <details className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)]">
+                  <summary className="list-none cursor-pointer px-3 py-2 text-[11px] text-[var(--text-dim)] hover:text-[var(--text)] flex items-center justify-between">
+                    <span>Ver texto leído del PDF (solo local, para diagnóstico)</span>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </summary>
+                  <pre className="px-3 pb-3 pt-1 text-[10px] leading-relaxed text-[var(--text-muted)] font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto border-t border-[var(--border)]">
+                    {debugPdfText}
+                  </pre>
+                </details>
+              )}
             </div>
 
             <div className="px-5 py-3.5 border-t border-[var(--border)] bg-[var(--bg)]/60 flex justify-end gap-2">
