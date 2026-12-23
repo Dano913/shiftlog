@@ -1,6 +1,5 @@
 import React, { Suspense, lazy } from 'react';
 import {
-  BarChart3,
   CalendarClock,
   Cloud,
   FileSpreadsheet,
@@ -17,9 +16,6 @@ import { ShiftsView } from './components/ShiftsView';
 const PayslipsView = lazy(() =>
   import('./components/PayslipsView').then((m) => ({ default: m.PayslipsView }))
 );
-const SummaryView = lazy(() =>
-  import('./components/SummaryView').then((m) => ({ default: m.SummaryView }))
-);
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
@@ -31,7 +27,6 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'shifts', label: 'Turnos', icon: CalendarClock },
   { id: 'payslips', label: 'Nóminas', icon: FileSpreadsheet },
-  { id: 'summary', label: 'Resumen', icon: BarChart3 },
   { id: 'settings', label: 'Ajustes', icon: Settings },
 ];
 
@@ -161,7 +156,6 @@ const AppShell: React.FC = () => {
         >
           {activeTab === 'shifts' && <ShiftsView />}
           {activeTab === 'payslips' && <PayslipsView />}
-          {activeTab === 'summary' && <SummaryView />}
           {activeTab === 'settings' && <SettingsView />}
         </Suspense>
       </main>
@@ -169,7 +163,7 @@ const AppShell: React.FC = () => {
       {/* Mobile Bottom Nav */}
       <nav
         aria-label="Navegación móvil"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-20 grid grid-cols-4 border-t border-[var(--border)] bg-[var(--surface)] px-2 py-1.5"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-20 grid grid-cols-3 border-t border-[var(--border)] bg-[var(--surface)] px-2 py-1.5"
       >
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;

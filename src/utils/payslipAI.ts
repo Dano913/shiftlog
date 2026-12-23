@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import type { PayslipConcept, PayslipConceptCategory } from '../types/shifts';
 import { toISODate, uid } from './format';
+import { parsePayslipTextOffline } from './payslipAudit';
 
 export interface ParsedPayslipDraft {
   employer: string;
@@ -57,22 +58,6 @@ REGLAS:
 - socialSecurityAmount = Suma total de aportaciones del trabajador a la Seguridad Social (Contingencias comunes + Desempleo + FP + MEI).
 - En "concepts", incluye TODOS los devengos y deducciones relevantes que aparezcan en la nómina (si un concepto tiene unidades/horas y precio unitario, rellena "hours" y "rate"; si no aplica, pon null).
 - Si no aparece explícitamente el total de horas mensuales pero aparece jornada completa estándar (30 días / 100%), puedes estimar 160-162h o sumar las horas reales si constan en conceptos.`;
-
-function parseSpanishNumber(raw: string): number {
-  const cleaned = raw.replace(/[€\s]/g, '').trim();
-  if (cleaned.includes(',') && cleaned.includes('.')) {
-    return Number(cleaned.replace(/\./g, '').replace(',', '.')) || 0;
-  }
-  return Number(cleaned.replace(',', '.')) || 0;
-}
-
-function detectDateISO(text: string, fallbackISO: string): string {
-  const m1 = text.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/);
-  if (m1) return `${m1[3]}-${m1[2].padStart(2, '0')}-${m1[1].padStart(2, '0')}`;
-  const m2 = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
-  if (m2) return m2[0];
-  return fallbackISO;
-}
 
 async function prepareFile(
   file: File
@@ -426,55 +411,7 @@ function hydratePayslipAI(
 }
 
 export function parsePayslipOffline(rawText: string, todayISO = toISODate()): ParsedPayslipDraft {
-  const date = detectDateISO(rawText, todayISO);
-  const month = date.slice(0, 7);
-
-  const grossM =
-    rawText.match(/total\s+devengado[^\d]*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})/i) ??
-    rawText.match(/bruto[^\d]*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})/i);
-  const netM =
-    rawText.match(/l[ií]quido\s+(?:total\s+)?a\s+percibir[^\d]*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})/i) ??
-    rawText.match(/neto[^\d]*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})/i);
-  const irpfPctM = rawText.match(/i\.?r\.?p\.?f\.?[^\d%]{0,25}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
-  const irpfAmtM = rawText.match(
-    /i\.?r\.?p\.?f\.?(?:[^\d\n]{0,30}\d{1,2}(?:[.,]\d{1,2})?\s*%)?[^\d\n]{0,25}(\d{2,4}[.,]\d{2})/i
-  );
-  const ssM = rawText.match(
-    /(?:aportaci[oó]n\s+trabajador|seguridad\s+social|contingencias\s+comunes)[^\d\n]{0,35}(\d{2,4}[.,]\d{2})/i
-  );
-
-  const grossSalary = grossM ? parseSpanishNumber(grossM[1]) : 0;
-  const netSalary = netM ? parseSpanishNumber(netM[1]) : 0;
-  const irpfPercent = irpfPctM ? parseSpanishNumber(irpfPctM[1]) : 0;
-  const irpfAmount = irpfAmtM
-    ? parseSpanishNumber(irpfAmtM[1])
-    : grossSalary > 0 && irpfPercent > 0
-    ? Number(((grossSalary * irpfPercent) / 100).toFixed(2))
-    : 0;
-  const socialSecurityAmount = ssM
-    ? parseSpanishNumber(ssM[1])
-    : grossSalary > 0 && netSalary > 0 && grossSalary > netSalary + irpfAmount
-    ? Number((grossSalary - netSalary - irpfAmount).toFixed(2))
-    : 0;
-
-  return {
-    employer: 'Mi Empresa',
-    month,
-    date,
-    grossSalary,
-    netSalary,
-    irpfAmount,
-    irpfPercent,
-    socialSecurityAmount,
-    totalHours: 160,
-    nightHours: 0,
-    holidayHours: 0,
-    extraHours: 0,
-    concepts: [],
-    aiSummary:
-      'Extraído con lector PDF local. Añade tu clave IA en Ajustes para desglosar automáticamente todos los pluses, horas nocturnas, festivos y precio por hora.',
-    sourceEngine: 'offline-pdf',
-  };
+  return parsePayslipTextOffline(rawText, todayISO);
 }
 
 export async function analyzePayslipDocument(params: {

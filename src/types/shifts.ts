@@ -1,4 +1,4 @@
-export type ShiftTab = 'shifts' | 'payslips' | 'summary' | 'settings';
+export type ShiftTab = 'shifts' | 'payslips' | 'settings';
 
 export type ShiftType = 'manana' | 'tarde' | 'noche' | 'partido' | 'extra' | 'guardia';
 

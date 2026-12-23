@@ -1,17 +1,22 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   Edit3,
-  FileText,
-  KeyRound,
+  FileSpreadsheet,
+  Info,
   Loader2,
+  Moon,
   Plus,
-  Sparkles,
+  ShieldCheck,
   Trash2,
   Upload,
+  X,
+  XCircle,
 } from 'lucide-react';
 import { useShifts } from '../context/ShiftContext';
 import type {
@@ -19,828 +24,934 @@ import type {
   PayslipConceptCategory,
   PayslipRecord,
 } from '../types/shifts';
-import { CONCEPT_CATEGORY_META } from '../types/shifts';
-import { formatEUR, formatMonthLabel, toISODate, uid } from '../utils/format';
+import {
+  formatEUR,
+  formatMonthLabel,
+  shiftMonth,
+  toISODate,
+  uid,
+} from '../utils/format';
 import { analyzePayslipDocument } from '../utils/payslipAI';
+import { auditPayslip, explainPayslipConcept } from '../utils/payslipAudit';
 
-interface DraftForm {
-  editingId: string | null;
-  employer: string;
-  month: string;
-  date: string;
-  grossSalary: number;
-  netSalary: number;
-  irpfAmount: number;
-  irpfPercent: number;
-  socialSecurityAmount: number;
-  totalHours: number;
-  nightHours: number;
-  holidayHours: number;
-  extraHours: number;
-  concepts: PayslipConcept[];
-  aiSummary: string;
-  notes: string;
-  usedModel?: string;
-}
-
-function emptyDraft(): DraftForm {
-  const today = toISODate();
-  return {
-    editingId: null,
-    employer: '',
-    month: today.slice(0, 7),
-    date: today,
-    grossSalary: 0,
-    netSalary: 0,
-    irpfAmount: 0,
-    irpfPercent: 0,
-    socialSecurityAmount: 0,
-    totalHours: 160,
-    nightHours: 0,
-    holidayHours: 0,
-    extraHours: 0,
-    concepts: [],
-    aiSummary: '',
-    notes: '',
-  };
-}
+const CATEGORY_LABELS: Record<PayslipConceptCategory, string> = {
+  base: 'Base',
+  nocturnidad: 'Nocturnidad',
+  festivos: 'Festivos',
+  extras: 'Extras',
+  complemento: 'Complemento',
+  paga_extra: 'Paga extra',
+  deduccion: 'Deducción',
+};
 
 export const PayslipsView: React.FC = () => {
-  const { state, setActiveTab, addPayslip, updatePayslip, deletePayslip } = useShifts();
-  const hasApiKey = Boolean(state.settings.aiApiKey?.trim());
-  const [useAI, setUseAI] = useState(false);
+  const {
+    state,
+    selectedMonth,
+    setSelectedMonth,
+    addPayslip,
+    updatePayslip,
+    deletePayslip,
+  } = useShifts();
 
-  const [draft, setDraft] = useState<DraftForm | null>(null);
-  const [rawText, setRawText] = useState('');
-  const [showPasteBox, setShowPasteBox] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [analyzing, setAnalyzing] = useState(false);
-  const [progressMsg, setProgressMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(state.payslips[0]?.id ?? null);
+  const [useAiForNext, setUseAiForNext] = useState(false);
+
+  // Modal de edición / revisión / creación manual
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [employer, setEmployer] = useState('Prosegur');
+  const [month, setMonth] = useState(selectedMonth);
+  const [date, setDate] = useState(toISODate());
+  const [grossSalary, setGrossSalary] = useState('');
+  const [netSalary, setNetSalary] = useState('');
+  const [irpfAmount, setIrpfAmount] = useState('');
+  const [irpfPercent, setIrpfPercent] = useState('');
+  const [socialSecurityAmount, setSocialSecurityAmount] = useState('');
+  const [totalHours, setTotalHours] = useState('');
+  const [nightHours, setNightHours] = useState('');
+  const [holidayHours, setHolidayHours] = useState('');
+  const [extraHours, setExtraHours] = useState('');
+  const [concepts, setConcepts] = useState<PayslipConcept[]>([]);
+  const [aiSummary, setAiSummary] = useState('');
+  const [notes, setNotes] = useState('');
+
+  const sortedPayslips = useMemo(
+    () => [...state.payslips].sort((a, b) => b.month.localeCompare(a.month)),
+    [state.payslips]
+  );
+
+  const currentPayslip: PayslipRecord | undefined = useMemo(
+    () => state.payslips.find((p) => p.month === selectedMonth),
+    [state.payslips, selectedMonth]
+  );
+
+  const monthShifts = useMemo(
+    () => state.shifts.filter((s) => s.date.startsWith(selectedMonth)),
+    [state.shifts, selectedMonth]
+  );
+
+  const auditReport = useMemo(
+    () => (currentPayslip ? auditPayslip(currentPayslip, monthShifts) : null),
+    [currentPayslip, monthShifts]
+  );
+
+  // Acumulado anual del año seleccionado
+  const selectedYear = selectedMonth.slice(0, 4);
+  const yearStats = useMemo(() => {
+    const yearSlips = sortedPayslips.filter((p) => p.month.startsWith(selectedYear));
+    const net = yearSlips.reduce((acc, p) => acc + p.netSalary, 0);
+    const gross = yearSlips.reduce((acc, p) => acc + p.grossSalary, 0);
+    const hours = yearSlips.reduce((acc, p) => acc + p.totalHours, 0);
+    const irpf = yearSlips.reduce((acc, p) => acc + p.irpfAmount, 0);
+    const ss = yearSlips.reduce((acc, p) => acc + p.socialSecurityAmount, 0);
+    return {
+      count: yearSlips.length,
+      net,
+      gross,
+      hours: Number(hours.toFixed(1)),
+      avgNetPerHour: hours > 0 ? net / hours : 0,
+      deductions: irpf + ss,
+    };
+  }, [sortedPayslips, selectedYear]);
+
+  const populateFormFromDraft = (draft: {
+    id?: string | null;
+    employer: string;
+    month: string;
+    date: string;
+    grossSalary: number;
+    netSalary: number;
+    irpfAmount: number;
+    irpfPercent: number;
+    socialSecurityAmount: number;
+    totalHours: number;
+    nightHours: number;
+    holidayHours: number;
+    extraHours: number;
+    concepts: PayslipConcept[];
+    aiSummary?: string;
+    notes?: string;
+  }) => {
+    setEditingId(draft.id ?? null);
+    setEmployer(draft.employer || 'Prosegur');
+    setMonth(draft.month || selectedMonth);
+    setDate(draft.date || toISODate());
+    setGrossSalary(draft.grossSalary ? String(draft.grossSalary) : '');
+    setNetSalary(draft.netSalary ? String(draft.netSalary) : '');
+    setIrpfAmount(draft.irpfAmount ? String(draft.irpfAmount) : '');
+    setIrpfPercent(draft.irpfPercent ? String(draft.irpfPercent) : '');
+    setSocialSecurityAmount(draft.socialSecurityAmount ? String(draft.socialSecurityAmount) : '');
+    setTotalHours(draft.totalHours ? String(draft.totalHours) : '');
+    setNightHours(draft.nightHours ? String(draft.nightHours) : '');
+    setHolidayHours(draft.holidayHours ? String(draft.holidayHours) : '');
+    setExtraHours(draft.extraHours ? String(draft.extraHours) : '');
+    setConcepts(draft.concepts ?? []);
+    setAiSummary(draft.aiSummary ?? '');
+    setNotes(draft.notes ?? '');
+    setModalOpen(true);
+  };
+
+  const openManualModal = () => {
+    populateFormFromDraft({
+      id: null,
+      employer: 'Prosegur',
+      month: selectedMonth,
+      date: `${selectedMonth}-28`,
+      grossSalary: 0,
+      netSalary: 0,
+      irpfAmount: 0,
+      irpfPercent: 0,
+      socialSecurityAmount: 0,
+      totalHours: 0,
+      nightHours: 0,
+      holidayHours: 0,
+      extraHours: 0,
+      concepts: [],
+    });
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    await runAnalysis({ file });
-  };
 
-  const handleAnalyzeText = async () => {
-    if (!rawText.trim()) return;
-    await runAnalysis({ rawText });
-  };
-
-  const runAnalysis = async (input: { file?: File; rawText?: string }) => {
     setAnalyzing(true);
-    setErrorMsg(null);
     setWarningMsg(null);
-    setProgressMsg('Preparando nómina...');
-
+    setProgressMsg('Leyendo PDF en local...');
     try {
-      const { draft: parsed, warning } = await analyzePayslipDocument({
-        file: input.file,
-        rawText: input.rawText,
-        aiApiKey: useAI ? state.settings.aiApiKey : undefined,
-        onProgress: (m) => setProgressMsg(m),
+      const apiKey = useAiForNext ? state.settings.aiApiKey : undefined;
+      const { draft, warning } = await analyzePayslipDocument({
+        file,
+        aiApiKey: apiKey,
+        onProgress: setProgressMsg,
       });
       if (warning) setWarningMsg(warning);
-      setDraft({
-        editingId: null,
-        employer: parsed.employer,
-        month: parsed.month,
-        date: parsed.date,
-        grossSalary: parsed.grossSalary,
-        netSalary: parsed.netSalary,
-        irpfAmount: parsed.irpfAmount,
-        irpfPercent: parsed.irpfPercent,
-        socialSecurityAmount: parsed.socialSecurityAmount,
-        totalHours: parsed.totalHours,
-        nightHours: parsed.nightHours,
-        holidayHours: parsed.holidayHours,
-        extraHours: parsed.extraHours,
-        concepts: parsed.concepts,
-        aiSummary: parsed.aiSummary,
-        notes: '',
-        usedModel: parsed.usedModel,
-      });
+      populateFormFromDraft({ ...draft, id: null });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Error analizando la nómina.');
+      setWarningMsg(err instanceof Error ? err.message : 'No se pudo analizar la nómina.');
     } finally {
       setAnalyzing(false);
-      setProgressMsg('');
+      setProgressMsg(null);
     }
   };
 
-  const openEditPayslip = (p: PayslipRecord) => {
-    setDraft({
-      editingId: p.id,
-      employer: p.employer,
-      month: p.month,
-      date: p.date,
-      grossSalary: p.grossSalary,
-      netSalary: p.netSalary,
-      irpfAmount: p.irpfAmount,
-      irpfPercent: p.irpfPercent,
-      socialSecurityAmount: p.socialSecurityAmount,
-      totalHours: p.totalHours,
-      nightHours: p.nightHours,
-      holidayHours: p.holidayHours,
-      extraHours: p.extraHours,
-      concepts: p.concepts,
-      aiSummary: p.aiSummary ?? '',
-      notes: p.notes ?? '',
-    });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleSaveDraft = (e: React.FormEvent) => {
+  const handleSavePayslip = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft) return;
-
     const payload = {
-      employer: draft.employer.trim() || 'Mi Empresa',
-      month: draft.month,
-      date: draft.date,
-      grossSalary: Number(draft.grossSalary) || 0,
-      netSalary: Number(draft.netSalary) || 0,
-      irpfAmount: Number(draft.irpfAmount) || 0,
-      irpfPercent: Number(draft.irpfPercent) || 0,
-      socialSecurityAmount: Number(draft.socialSecurityAmount) || 0,
-      totalHours: Number(draft.totalHours) || 0,
-      nightHours: Number(draft.nightHours) || 0,
-      holidayHours: Number(draft.holidayHours) || 0,
-      extraHours: Number(draft.extraHours) || 0,
-      concepts: draft.concepts,
-      aiSummary: draft.aiSummary.trim() || undefined,
-      notes: draft.notes.trim() || undefined,
+      month,
+      date,
+      employer: employer.trim() || 'Prosegur',
+      grossSalary: Math.max(0, parseFloat(grossSalary) || 0),
+      netSalary: Math.max(0, parseFloat(netSalary) || 0),
+      irpfAmount: Math.max(0, parseFloat(irpfAmount) || 0),
+      irpfPercent: Math.max(0, parseFloat(irpfPercent) || 0),
+      socialSecurityAmount: Math.max(0, parseFloat(socialSecurityAmount) || 0),
+      totalHours: Math.max(0, parseFloat(totalHours) || 0),
+      nightHours: Math.max(0, parseFloat(nightHours) || 0),
+      holidayHours: Math.max(0, parseFloat(holidayHours) || 0),
+      extraHours: Math.max(0, parseFloat(extraHours) || 0),
+      concepts,
+      aiSummary: aiSummary.trim() || undefined,
+      notes: notes.trim() || undefined,
     };
 
-    if (draft.editingId) {
-      updatePayslip({ id: draft.editingId, ...payload });
+    if (editingId) {
+      updatePayslip({ id: editingId, ...payload });
     } else {
       addPayslip(payload);
     }
-    setDraft(null);
-    setRawText('');
-    setShowPasteBox(false);
+    setSelectedMonth(month);
+    setModalOpen(false);
   };
 
-  const updateConcept = (id: string, patch: Partial<PayslipConcept>) => {
-    setDraft((prev) =>
-      prev
-        ? {
-            ...prev,
-            concepts: prev.concepts.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-          }
-        : null
-    );
+  const addConceptRow = () => {
+    setConcepts((prev) => [
+      ...prev,
+      { id: uid('con'), label: '', category: 'complemento', hours: null, rate: null, amount: 0 },
+    ]);
   };
 
-  const addConcept = () => {
-    setDraft((prev) =>
-      prev
-        ? {
-            ...prev,
-            concepts: [
-              ...prev.concepts,
-              {
-                id: uid('con'),
-                label: 'Nuevo concepto',
-                category: 'complemento',
-                hours: null,
-                rate: null,
-                amount: 0,
-              },
-            ],
-          }
-        : null
-    );
+  const updateConceptRow = (id: string, patch: Partial<PayslipConcept>) => {
+    setConcepts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   };
 
-  const removeConcept = (id: string) => {
-    setDraft((prev) =>
-      prev ? { ...prev, concepts: prev.concepts.filter((c) => c.id !== id) } : null
-    );
+  const removeConceptRow = (id: string) => {
+    setConcepts((prev) => prev.filter((c) => c.id !== id));
   };
+
+  const earningsConcepts = currentPayslip
+    ? currentPayslip.concepts.filter((c) => c.category !== 'deduccion')
+    : [];
+  const deductionConcepts = currentPayslip
+    ? currentPayslip.concepts.filter((c) => c.category === 'deduccion')
+    : [];
+
+  const effectiveNetHourly =
+    currentPayslip && currentPayslip.totalHours > 0
+      ? currentPayslip.netSalary / currentPayslip.totalHours
+      : 0;
+  const effectiveGrossHourly =
+    currentPayslip && currentPayslip.totalHours > 0
+      ? currentPayslip.grossSalary / currentPayslip.totalHours
+      : 0;
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-100">Nóminas con IA</h1>
-        <p className="text-xs text-slate-400">
-          Sube tu nómina mensual en PDF o foto para desglosar horas, pluses, IRPF, Seguridad Social y tu precio real por hora.
-        </p>
+    <div className="space-y-4">
+      {/* Cabecera + selector de mes + acciones Subir PDF / Manual */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text)]">
+            Nóminas y Resumen
+          </h1>
+          <p className="text-xs text-[var(--text-dim)]">
+            Lectura y auditoría 100 % offline · desglose y cruce con tus turnos
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-1">
+            <button
+              type="button"
+              onClick={() => setSelectedMonth(shiftMonth(selectedMonth, -1))}
+              className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer"
+              aria-label="Mes anterior"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="min-w-[116px] text-center text-xs sm:text-sm font-semibold text-[var(--text)] capitalize">
+              {formatMonthLabel(selectedMonth)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedMonth(shiftMonth(selectedMonth, 1))}
+              className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer"
+              aria-label="Mes siguiente"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={analyzing}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 text-xs sm:text-sm font-semibold text-[var(--on-accent)] transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {analyzing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Upload className="h-4 w-4" />
+            )}
+            Subir PDF
+          </button>
+
+          <button
+            type="button"
+            onClick={openManualModal}
+            className="inline-flex items-center gap-1 h-9 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-2)] px-3 text-xs font-semibold text-[var(--text)] transition-colors cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+            Manual
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf,image/*"
+            className="hidden"
+            onChange={(e) => void handleFileChange(e)}
+          />
+        </div>
       </div>
 
-      {/* API Key notice */}
-      {!hasApiKey && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4">
-          <div className="flex items-start gap-2.5">
-            <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-            <div>
-              <p className="text-sm font-semibold text-amber-200">
-                Configura tu clave IA para el desglose automático completo
-              </p>
-              <p className="text-xs text-amber-200/80">
-                Acepta Groq (gsk_*), Gemini (AIza* / AQ.*), OpenRouter u OpenAI. Sin clave solo funcionará la extracción básica de texto en PDF.
-              </p>
-            </div>
-          </div>
+      {/* Opt-in IA solo si el usuario tiene clave configurada en Ajustes */}
+      {Boolean(state.settings.aiApiKey?.trim()) && (
+        <label className="inline-flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer px-1">
+          <input
+            type="checkbox"
+            checked={useAiForNext}
+            onChange={(e) => setUseAiForNext(e.target.checked)}
+            className="h-3.5 w-3.5 rounded accent-[var(--accent)]"
+          />
+          Usar IA externa al subir (envía el documento al proveedor configurado en Ajustes)
+        </label>
+      )}
+
+      {progressMsg && (
+        <div className="rounded-[var(--radius)] border border-[var(--active-border)] bg-[var(--active)] px-4 py-2.5 text-xs font-medium text-[var(--accent-text)] flex items-center gap-2">
+          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+          {progressMsg}
+        </div>
+      )}
+
+      {warningMsg && (
+        <div
+          className="rounded-[var(--radius)] border px-4 py-2.5 text-xs flex items-center justify-between gap-2"
+          style={{
+            backgroundColor: 'var(--warning-bg)',
+            borderColor: 'var(--warning-border)',
+            color: 'var(--warning)',
+          }}
+        >
+          <span>{warningMsg}</span>
           <button
-            onClick={() => setActiveTab('settings')}
-            className="rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
+            type="button"
+            onClick={() => setWarningMsg(null)}
+            className="text-xs underline cursor-pointer shrink-0"
           >
-            Configurar clave IA
+            Cerrar
           </button>
         </div>
       )}
 
-      {/* Upload Box */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-4">
-        {hasApiKey && (
-          <label className="flex items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={useAI}
-              onChange={(e) => setUseAI(e.target.checked)}
-              className="mt-0.5 accent-sky-500"
-            />
-            <span>
-              Usar IA para analizar esta nómina (opcional). Al activarlo, el PDF/imagen se envía al proveedor externo configurado. Sin marcar, se usa solo el lector local de PDF.
-            </span>
-          </label>
-        )}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="group flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-sky-500/35 bg-sky-500/5 p-6 text-center transition hover:border-sky-400 hover:bg-sky-500/10">
-            <input
-              type="file"
-              accept="application/pdf,image/*"
-              onChange={(e) => void handleFileChange(e)}
-              disabled={analyzing}
-              className="sr-only"
-            />
-            <Upload className="h-7 w-7 text-sky-400 mb-2 group-hover:scale-105 transition" />
-            <span className="text-sm font-bold text-slate-100">
-              Subir nómina (PDF o Foto)
-            </span>
-            <span className="mt-1 text-xs text-slate-400">
-              {hasApiKey && useAI
-                ? 'Se analizará con IA (se envía la nómina al proveedor configurado)'
-                : 'Lector local de PDF por defecto · Activa IA abajo para fotos/desglose completo'}
-            </span>
-          </label>
-
-          <div className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
-            <div>
-              <p className="text-sm font-semibold text-slate-200">Otras opciones</p>
-              <p className="mt-1 text-xs text-slate-400">
-                También puedes pegar el texto copiado de tu nómina o introducir una manualmente.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setShowPasteBox((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                Pegar texto de nómina
-              </button>
-              <button
-                type="button"
-                onClick={() => setDraft(emptyDraft())}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Añadir manual
-              </button>
-            </div>
+      {/* CONTENIDO PRINCIPAL DEL MES */}
+      {!currentPayslip ? (
+        <div className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-strong)] bg-[var(--surface)] p-8 text-center space-y-3">
+          <FileSpreadsheet className="h-7 w-7 text-[var(--accent-text)] mx-auto" />
+          <div className="space-y-1 max-w-md mx-auto">
+            <h2 className="text-sm font-semibold text-[var(--text)]">
+              Sin nómina en {formatMonthLabel(selectedMonth)}
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              Sube el PDF de tu nómina para extraer conceptos, explicar cada línea y auditar los
+              cálculos al céntimo en tu propio dispositivo.
+            </p>
           </div>
-        </div>
-
-        {showPasteBox && (
-          <div className="space-y-2">
-            <textarea
-              rows={5}
-              value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
-              placeholder="Pega aquí el texto de tu nómina..."
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-            />
-            <div className="flex justify-end">
-              <button
-                type="button"
-                disabled={analyzing || !rawText.trim()}
-                onClick={() => void handleAnalyzeText()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-bold text-slate-950 disabled:opacity-50 hover:bg-sky-400"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                Analizar texto
-              </button>
-            </div>
-          </div>
-        )}
-
-        {analyzing && (
-          <div className="flex items-center gap-2.5 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs font-medium text-sky-200">
-            <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-            {progressMsg || 'Analizando nómina...'}
-          </div>
-        )}
-
-        {errorMsg && (
-          <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-200">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {warningMsg && (
-          <div className="flex items-start gap-2 rounded-xl border border-amber-400/35 bg-amber-400/10 p-3 text-xs text-amber-200">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-            <span>{warningMsg}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Editable Draft Workbench */}
-      {draft && (
-        <form
-          onSubmit={handleSaveDraft}
-          className="rounded-2xl border border-sky-500/40 bg-slate-900 p-5 shadow-xl space-y-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-sky-400" />
-                {draft.editingId ? 'Editar nómina guardada' : 'Revisar desglose de nómina'}
-              </h2>
-              {draft.usedModel && (
-                <p className="text-[11px] text-sky-300/80">
-                  Analizado con IA ({draft.usedModel}) · Puedes ajustar cualquier cifra antes de guardar.
-                </p>
-              )}
-            </div>
+          <div className="flex items-center justify-center gap-2 pt-1">
             <button
               type="button"
-              onClick={() => setDraft(null)}
-              className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 text-xs font-semibold text-[var(--on-accent)] transition-colors cursor-pointer"
             >
-              Descartar
+              <Upload className="h-3.5 w-3.5" />
+              Subir PDF
+            </button>
+            <button
+              type="button"
+              onClick={openManualModal}
+              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] px-3.5 text-xs font-semibold text-[var(--text)] transition-colors cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Añadir manual
             </button>
           </div>
+        </div>
+      ) : (
+        <>
+          {/* 1. Resumen del mes (4 KPIs + tira de horas + acciones editar/borrar) */}
+          <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-sm font-semibold text-[var(--text)] truncate">
+                  {currentPayslip.employer}
+                </span>
+                <span className="text-xs text-[var(--text-dim)] capitalize">
+                  · {formatMonthLabel(currentPayslip.month)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => populateFormFromDraft(currentPayslip)}
+                  className="inline-flex items-center gap-1 px-2.5 h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs font-medium text-[var(--text)] cursor-pointer"
+                >
+                  <Edit3 className="h-3 w-3" />
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deletePayslip(currentPayslip.id)}
+                  className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-dim)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
+                  aria-label="Eliminar nómina"
+                  title="Eliminar nómina"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
 
-          {draft.aiSummary && (
-            <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 p-3 text-xs text-sky-100">
-              <strong className="text-sky-300">Resumen IA:</strong> {draft.aiSummary}
+            <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[var(--border)]">
+              <div className="p-3.5">
+                <p className="text-[11px] text-[var(--text-dim)]">Neto a percibir</p>
+                <p className="text-xl font-bold text-[var(--accent-text)] tabular-nums mt-0.5">
+                  {formatEUR(currentPayslip.netSalary)}
+                </p>
+              </div>
+              <div className="p-3.5">
+                <p className="text-[11px] text-[var(--text-dim)]">Bruto (Devengos)</p>
+                <p className="text-xl font-bold text-[var(--text)] tabular-nums mt-0.5">
+                  {formatEUR(currentPayslip.grossSalary)}
+                </p>
+              </div>
+              <div className="p-3.5">
+                <p className="text-[11px] text-[var(--text-dim)]">Precio/hora neto</p>
+                <p className="text-xl font-bold text-[var(--text)] tabular-nums mt-0.5">
+                  {effectiveNetHourly > 0 ? `${effectiveNetHourly.toFixed(2)} €/h` : '—'}
+                </p>
+                {effectiveGrossHourly > 0 && (
+                  <p className="text-[11px] text-[var(--text-dim)] tabular-nums">
+                    {effectiveGrossHourly.toFixed(2)} €/h bruto
+                  </p>
+                )}
+              </div>
+              <div className="p-3.5">
+                <p className="text-[11px] text-[var(--text-dim)]">Deducciones</p>
+                <p className="text-xl font-bold text-[var(--text)] tabular-nums mt-0.5">
+                  {formatEUR(currentPayslip.socialSecurityAmount + currentPayslip.irpfAmount)}
+                </p>
+                <p className="text-[11px] text-[var(--text-dim)] tabular-nums">
+                  SS {formatEUR(currentPayslip.socialSecurityAmount)} · IRPF{' '}
+                  {currentPayslip.irpfPercent}%
+                </p>
+              </div>
             </div>
-          )}
 
-          {/* Live effective €/hour metrics */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-              <p className="text-[11px] text-slate-400">€/hora neta real</p>
-              <p className="text-lg font-bold text-emerald-400">
-                {draft.totalHours > 0
-                  ? `${(draft.netSalary / draft.totalHours).toFixed(2)} €/h`
-                  : '—'}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-              <p className="text-[11px] text-slate-400">€/hora bruta</p>
-              <p className="text-lg font-bold text-sky-300">
-                {draft.totalHours > 0
-                  ? `${(draft.grossSalary / draft.totalHours).toFixed(2)} €/h`
-                  : '—'}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-              <p className="text-[11px] text-slate-400">Impuestos + SS</p>
-              <p className="text-lg font-bold text-rose-400">
-                {formatEUR(draft.irpfAmount + draft.socialSecurityAmount)}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-              <p className="text-[11px] text-slate-400">% neto sobre bruto</p>
-              <p className="text-lg font-bold text-slate-100">
-                {draft.grossSalary > 0
-                  ? `${((draft.netSalary / draft.grossSalary) * 100).toFixed(1)}%`
-                  : '—'}
-              </p>
+            {/* Tira compacta de horas */}
+            <div className="px-4 py-2 border-t border-[var(--border)] bg-[var(--bg)]/40 flex flex-wrap items-center gap-4 text-xs text-[var(--text-muted)] tabular-nums">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                <strong className="text-[var(--text)]">{currentPayslip.totalHours}h</strong> totales
+              </span>
+              {currentPayslip.nightHours > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <Moon className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                  <strong className="text-[var(--text)]">{currentPayslip.nightHours}h</strong> noct.
+                </span>
+              )}
+              {currentPayslip.holidayHours > 0 && (
+                <span>
+                  <strong className="text-[var(--text)]">{currentPayslip.holidayHours}h</strong>{' '}
+                  festivo/finde
+                </span>
+              )}
+              {currentPayslip.extraHours > 0 && (
+                <span>
+                  <strong className="text-[var(--text)]">{currentPayslip.extraHours}h</strong>{' '}
+                  extras
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Main fields */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Empresa</label>
-              <input
-                type="text"
-                value={draft.employer}
-                onChange={(e) => setDraft({ ...draft, employer: e.target.value })}
-                placeholder="Nombre de la empresa"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Mes de nómina</label>
-              <input
-                type="month"
-                required
-                value={draft.month}
-                onChange={(e) => setDraft({ ...draft, month: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Bruto (€)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={draft.grossSalary}
-                onChange={(e) => setDraft({ ...draft, grossSalary: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Neto a percibir (€)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={draft.netSalary}
-                onChange={(e) => setDraft({ ...draft, netSalary: Number(e.target.value) })}
-                className="w-full rounded-xl border border-emerald-500/40 bg-slate-950 px-3 py-2 text-sm font-semibold text-emerald-300"
-              />
-            </div>
+          {/* 2. Semáforo de Auditoría Offline */}
+          {auditReport && auditReport.checks.length > 0 && (
+            <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+              <div className="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck
+                    className="h-4 w-4 shrink-0"
+                    style={{
+                      color:
+                        auditReport.overall === 'error'
+                          ? 'var(--danger)'
+                          : auditReport.overall === 'warn'
+                          ? 'var(--warning)'
+                          : 'var(--accent-text)',
+                    }}
+                  />
+                  <h2 className="text-sm font-semibold text-[var(--text)]">
+                    Auditoría de cálculos (offline)
+                  </h2>
+                </div>
+                <span
+                  className="text-[11px] font-semibold px-2 py-0.5 rounded-[var(--radius-sm)] border"
+                  style={
+                    auditReport.overall === 'error'
+                      ? {
+                          backgroundColor: 'var(--danger-bg)',
+                          borderColor: 'var(--danger-border)',
+                          color: 'var(--danger)',
+                        }
+                      : auditReport.overall === 'warn'
+                      ? {
+                          backgroundColor: 'var(--warning-bg)',
+                          borderColor: 'var(--warning-border)',
+                          color: 'var(--warning)',
+                        }
+                      : {
+                          backgroundColor: 'var(--active)',
+                          borderColor: 'var(--active-border)',
+                          color: 'var(--accent-text)',
+                        }
+                  }
+                >
+                  {auditReport.overall === 'error'
+                    ? 'Descuadre detectado'
+                    : auditReport.overall === 'warn'
+                    ? 'Revisar aviso'
+                    : 'Todo cuadra'}
+                </span>
+              </div>
 
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">IRPF (€)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={draft.irpfAmount}
-                onChange={(e) => setDraft({ ...draft, irpfAmount: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">IRPF (%)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={draft.irpfPercent}
-                onChange={(e) => setDraft({ ...draft, irpfPercent: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Seguridad Social (€)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={draft.socialSecurityAmount}
-                onChange={(e) =>
-                  setDraft({ ...draft, socialSecurityAmount: Number(e.target.value) })
-                }
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Horas totales</label>
-              <input
-                type="number"
-                step="0.5"
-                value={draft.totalHours}
-                onChange={(e) => setDraft({ ...draft, totalHours: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Horas nocturnas</label>
-              <input
-                type="number"
-                step="0.5"
-                value={draft.nightHours}
-                onChange={(e) => setDraft({ ...draft, nightHours: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Horas festivas</label>
-              <input
-                type="number"
-                step="0.5"
-                value={draft.holidayHours}
-                onChange={(e) => setDraft({ ...draft, holidayHours: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Horas extra</label>
-              <input
-                type="number"
-                step="0.5"
-                value={draft.extraHours}
-                onChange={(e) => setDraft({ ...draft, extraHours: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Fecha emisión</label>
-              <input
-                type="date"
-                value={draft.date}
-                onChange={(e) => setDraft({ ...draft, date: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-          </div>
-
-          {/* Concepts breakdown */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Conceptos desglosados ({draft.concepts.length})
-              </h3>
-              <button
-                type="button"
-                onClick={addConcept}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Añadir concepto
-              </button>
-            </div>
-
-            {draft.concepts.length > 0 && (
-              <div className="space-y-2">
-                {draft.concepts.map((c) => (
-                  <div
-                    key={c.id}
-                    className="grid gap-2 rounded-xl border border-slate-800 bg-slate-950/60 p-2.5 sm:grid-cols-12 items-center"
-                  >
-                    <input
-                      type="text"
-                      value={c.label}
-                      onChange={(e) => updateConcept(c.id, { label: e.target.value })}
-                      className="sm:col-span-4 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
-                      placeholder="Concepto"
-                    />
-                    <select
-                      value={c.category}
-                      onChange={(e) =>
-                        updateConcept(c.id, {
-                          category: e.target.value as PayslipConceptCategory,
-                        })
-                      }
-                      className="sm:col-span-3 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 text-xs text-slate-200"
-                    >
-                      {(Object.keys(CONCEPT_CATEGORY_META) as PayslipConceptCategory[]).map(
-                        (cat) => (
-                          <option key={cat} value={cat}>
-                            {CONCEPT_CATEGORY_META[cat].label}
-                          </option>
-                        )
-                      )}
-                    </select>
-                    <input
-                      type="number"
-                      step="0.5"
-                      value={c.hours ?? ''}
-                      onChange={(e) =>
-                        updateConcept(c.id, {
-                          hours: e.target.value === '' ? null : Number(e.target.value),
-                        })
-                      }
-                      placeholder="Horas"
-                      className="sm:col-span-2 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 text-xs text-slate-200"
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={c.amount}
-                      onChange={(e) => updateConcept(c.id, { amount: Number(e.target.value) })}
-                      placeholder="Importe €"
-                      className="sm:col-span-2 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 text-xs font-semibold text-slate-100"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeConcept(c.id)}
-                      className="sm:col-span-1 flex justify-center rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+              <div className="divide-y divide-[var(--border)]">
+                {auditReport.checks.map((ck) => (
+                  <div key={ck.id} className="px-4 py-2.5 flex items-start gap-2.5">
+                    {ck.status === 'ok' ? (
+                      <CheckCircle2 className="h-4 w-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                    ) : ck.status === 'warn' ? (
+                      <AlertTriangle
+                        className="h-4 w-4 shrink-0 mt-0.5"
+                        style={{ color: 'var(--warning)' }}
+                      />
+                    ) : (
+                      <XCircle
+                        className="h-4 w-4 shrink-0 mt-0.5"
+                        style={{ color: 'var(--danger)' }}
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[var(--text)]">{ck.title}</p>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{ck.detail}</p>
+                    </div>
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setDraft(null)}
-              className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              Guardar nómina
-            </button>
-          </div>
-        </form>
-      )}
+          {/* 3. Desglose de conceptos con explicación en lenguaje llano */}
+          {currentPayslip.concepts.length > 0 && (
+            <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+              <div className="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[var(--text)]">
+                  Desglose y explicación de conceptos
+                </h2>
+                <span className="text-[11px] text-[var(--text-dim)] tabular-nums">
+                  {currentPayslip.concepts.length} líneas
+                </span>
+              </div>
 
-      {/* Saved Payslips History */}
-      <div className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-200">
-          Historial de nóminas ({state.payslips.length})
-        </h2>
-
-        {state.payslips.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center text-sm text-slate-400">
-            Aún no has guardado ninguna nómina. Sube tu primer PDF o foto arriba.
-          </div>
-        ) : (
-          state.payslips.map((p) => {
-            const expanded = expandedId === p.id;
-            const netPerHour = p.totalHours > 0 ? p.netSalary / p.totalHours : 0;
-            const grossPerHour = p.totalHours > 0 ? p.grossSalary / p.totalHours : 0;
-            const netPct = p.grossSalary > 0 ? Math.min(100, (p.netSalary / p.grossSalary) * 100) : 0;
-
-            return (
-              <div
-                key={p.id}
-                className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-hidden"
-              >
-                <div
-                  onClick={() => setExpandedId(expanded ? null : p.id)}
-                  className="flex cursor-pointer flex-wrap items-center justify-between gap-3 p-4 hover:bg-slate-800/40"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-base font-bold text-slate-100">
-                        {formatMonthLabel(p.month)}
-                      </span>
-                      <span className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
-                        {p.employer}
-                      </span>
-                      {p.isDemo && (
-                        <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                          Demo
+              <div className="divide-y divide-[var(--border)]">
+                {earningsConcepts.map((c) => (
+                  <div
+                    key={c.id}
+                    className="px-4 py-3 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs sm:text-sm font-semibold text-[var(--text)]">
+                          {c.label}
                         </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-400">
-                      {p.totalHours}h totales
-                      {p.nightHours > 0 ? ` · ${p.nightHours}h noct.` : ''}
-                      {p.holidayHours > 0 ? ` · ${p.holidayHours}h fest.` : ''}
-                      {p.extraHours > 0 ? ` · ${p.extraHours}h extra` : ''}
-                      {netPerHour > 0 ? ` · ${netPerHour.toFixed(2)} €/h netos` : ''}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-4">
-                    <div className="text-right">
-                      <p className="text-lg font-bold text-emerald-400">{formatEUR(p.netSalary)}</p>
-                      <p className="text-[11px] text-slate-400">
-                        Bruto {formatEUR(p.grossSalary)} · IRPF {p.irpfPercent.toFixed(1)}%
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--surface-2)] text-[var(--text-muted)]">
+                          {CATEGORY_LABELS[c.category]}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[var(--text-dim)] flex items-start gap-1">
+                        <Info className="h-3 w-3 shrink-0 mt-0.5 text-[var(--accent-text)]" />
+                        <span>{explainPayslipConcept(c.label, c.category)}</span>
                       </p>
                     </div>
-                    {expanded ? (
-                      <ChevronUp className="h-4 w-4 text-slate-400" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4 text-slate-400" />
-                    )}
+
+                    <div className="text-right shrink-0 tabular-nums">
+                      <p className="text-sm font-bold text-[var(--text)]">
+                        +{formatEUR(c.amount)}
+                      </p>
+                      {c.hours && c.rate ? (
+                        <p className="text-[10px] text-[var(--text-dim)]">
+                          {c.hours} × {c.rate.toFixed(4)} €
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
+                ))}
 
-                {expanded && (
-                  <div className="border-t border-slate-800 bg-slate-950/50 p-4 space-y-4">
-                    {p.aiSummary && (
-                      <div className="rounded-xl border border-sky-500/20 bg-sky-500/10 p-3 text-xs text-sky-100">
-                        {p.aiSummary}
-                      </div>
-                    )}
-
-                    {/* Tax & Net ratio bar */}
-                    <div className="space-y-1.5">
-                      <div className="flex justify-between text-[11px] text-slate-400">
-                        <span>Neto ({netPct.toFixed(1)}%)</span>
-                        <span>
-                          IRPF: {formatEUR(p.irpfAmount)} · SS: {formatEUR(p.socialSecurityAmount)}
+                {deductionConcepts.map((c) => (
+                  <div
+                    key={c.id}
+                    className="px-4 py-3 flex items-start justify-between gap-3 bg-[var(--bg)]/40"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs sm:text-sm font-semibold text-[var(--text)]">
+                          {c.label}
+                        </span>
+                        <span
+                          className="text-[10px] font-medium px-1.5 py-0.5 rounded"
+                          style={{
+                            backgroundColor: 'var(--danger-bg)',
+                            color: 'var(--danger)',
+                          }}
+                        >
+                          Deducción
                         </span>
                       </div>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800 flex">
-                        <div
-                          className="bg-emerald-500"
-                          style={{ width: `${netPct}%` }}
-                        />
-                        <div
-                          className="bg-rose-500/80"
-                          style={{ width: `${Math.max(0, 100 - netPct)}%` }}
-                        />
-                      </div>
+                      <p className="text-[11px] text-[var(--text-dim)] flex items-start gap-1">
+                        <Info className="h-3 w-3 shrink-0 mt-0.5 text-[var(--text-dim)]" />
+                        <span>{explainPayslipConcept(c.label, c.category)}</span>
+                      </p>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
-                      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
-                        <span className="text-slate-400">€/h bruta</span>
-                        <p className="font-bold text-sky-300 mt-0.5">
-                          {grossPerHour > 0 ? `${grossPerHour.toFixed(2)} €/h` : '—'}
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
-                        <span className="text-slate-400">€/h neta</span>
-                        <p className="font-bold text-emerald-400 mt-0.5">
-                          {netPerHour > 0 ? `${netPerHour.toFixed(2)} €/h` : '—'}
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
-                        <span className="text-slate-400">IRPF retenido</span>
-                        <p className="font-bold text-rose-300 mt-0.5">
-                          {formatEUR(p.irpfAmount)} ({p.irpfPercent.toFixed(1)}%)
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
-                        <span className="text-slate-400">Seguridad Social</span>
-                        <p className="font-bold text-amber-300 mt-0.5">
-                          {formatEUR(p.socialSecurityAmount)}
-                        </p>
-                      </div>
+                    <div className="text-right shrink-0 tabular-nums">
+                      <p className="text-sm font-bold" style={{ color: 'var(--danger)' }}>
+                        −{formatEUR(c.amount)}
+                      </p>
                     </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
 
-                    {p.concepts.length > 0 && (
-                      <div className="space-y-1.5">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                          Desglose de conceptos
-                        </p>
-                        <div className="divide-y divide-slate-800/80 rounded-xl border border-slate-800 bg-slate-900/60">
-                          {p.concepts.map((c) => {
-                            const catMeta = CONCEPT_CATEGORY_META[c.category];
-                            return (
-                              <div
-                                key={c.id}
-                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-                              >
-                                <div className="flex items-center gap-2">
-                                  <span
-                                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${catMeta.badgeClass}`}
-                                  >
-                                    {catMeta.label}
-                                  </span>
-                                  <span className="font-medium text-slate-200">{c.label}</span>
-                                  {c.hours ? (
-                                    <span className="text-slate-400">
-                                      ({c.hours}h{c.rate ? ` × ${c.rate.toFixed(2)} €` : ''})
-                                    </span>
-                                  ) : null}
-                                </div>
-                                <span
-                                  className={`font-semibold ${
-                                    c.category === 'deduccion' || c.amount < 0
-                                      ? 'text-rose-400'
-                                      : 'text-emerald-300'
-                                  }`}
-                                >
-                                  {formatEUR(c.amount)}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
+      {/* 4. Resumen y acumulado anual + historial de meses (integrado) */}
+      {sortedPayslips.length > 0 && (
+        <details className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden group">
+          <summary className="list-none px-4 py-3 flex items-center justify-between gap-2 cursor-pointer select-none hover:bg-[var(--surface-2)]/40 transition-colors">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="text-sm font-semibold text-[var(--text)]">
+                Acumulado {selectedYear} ({yearStats.count}{' '}
+                {yearStats.count === 1 ? 'nómina' : 'nóminas'})
+              </span>
+              <span className="text-xs font-bold text-[var(--accent-text)] tabular-nums">
+                {formatEUR(yearStats.net)} netos
+              </span>
+              {yearStats.hours > 0 && (
+                <span className="text-xs text-[var(--text-dim)] tabular-nums">
+                  · {yearStats.hours}h · {yearStats.avgNetPerHour.toFixed(2)} €/h
+                </span>
+              )}
+            </div>
+            <ChevronDown className="h-4 w-4 text-[var(--text-dim)] transition-transform group-open:rotate-180 shrink-0" />
+          </summary>
+
+          <div className="border-t border-[var(--border)] divide-y divide-[var(--border)]">
+            {sortedPayslips.map((p) => {
+              const isCurrent = p.month === selectedMonth;
+              const rate = p.totalHours > 0 ? p.netSalary / p.totalHours : 0;
+              return (
+                <button
+                  type="button"
+                  key={p.id}
+                  onClick={() => setSelectedMonth(p.month)}
+                  className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                    isCurrent ? 'bg-[var(--active)]/50' : 'hover:bg-[var(--surface-2)]/40'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-[var(--text)] capitalize truncate">
+                      {formatMonthLabel(p.month)}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-dim)] tabular-nums">
+                      {p.employer} · {p.totalHours}h
+                    </p>
+                  </div>
+                  <div className="text-right tabular-nums shrink-0">
+                    <p className="text-sm font-bold text-[var(--accent-text)]">
+                      {formatEUR(p.netSalary)}
+                    </p>
+                    {rate > 0 && (
+                      <p className="text-[10px] text-[var(--text-dim)]">
+                        {rate.toFixed(2)} €/h neto
+                      </p>
                     )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </details>
+      )}
 
-                    <div className="flex justify-end gap-2 pt-1">
-                      <button
-                        onClick={() => openEditPayslip(p)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+      {/* Modal de revisión / creación manual de nómina */}
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4"
+          onClick={() => setModalOpen(false)}
+        >
+          <form
+            onSubmit={handleSavePayslip}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-t-[var(--radius-lg)] sm:rounded-[var(--radius-lg)] border border-[var(--border-strong)] bg-[var(--surface)] overflow-hidden"
+            style={{ boxShadow: 'var(--shadow-float)' }}
+          >
+            <div className="px-5 py-3.5 border-b border-[var(--border)] flex items-center justify-between">
+              <h2 className="text-base font-semibold text-[var(--text)]">
+                {editingId ? 'Editar nómina' : 'Revisar y guardar nómina'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="w-8 h-8 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] cursor-pointer"
+                aria-label="Cerrar"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">Empresa</label>
+                  <input
+                    type="text"
+                    value={employer}
+                    onChange={(e) => setEmployer(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">Mes</label>
+                  <input
+                    type="month"
+                    required
+                    value={month}
+                    onChange={(e) => setMonth(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">Fecha</label>
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">Bruto (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    value={grossSalary}
+                    onChange={(e) => setGrossSalary(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--accent-text)] font-semibold mb-1">
+                    Neto (€)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    value={netSalary}
+                    onChange={(e) => setNetSalary(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--active-border)] bg-[var(--bg)] px-3 text-sm font-bold text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">SS (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={socialSecurityAmount}
+                    onChange={(e) => setSocialSecurityAmount(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">IRPF (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={irpfAmount}
+                    onChange={(e) => setIrpfAmount(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">Horas tot.</label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    value={totalHours}
+                    onChange={(e) => setTotalHours(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">Nocturnas</label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    value={nightHours}
+                    onChange={(e) => setNightHours(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">Festivos</label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    value={holidayHours}
+                    onChange={(e) => setHolidayHours(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">IRPF (%)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={irpfPercent}
+                    onChange={(e) => setIrpfPercent(e.target.value)}
+                    className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Líneas de conceptos */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-dim)]">
+                    Conceptos ({concepts.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={addConceptRow}
+                    className="inline-flex items-center gap-1 px-2.5 h-7 rounded-[var(--radius-sm)] bg-[var(--active)] border border-[var(--active-border)] text-[var(--accent-text)] text-xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Añadir línea
+                  </button>
+                </div>
+
+                {concepts.length > 0 && (
+                  <div className="space-y-2">
+                    {concepts.map((c) => (
+                      <div
+                        key={c.id}
+                        className="grid grid-cols-12 gap-1.5 items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] p-2"
                       >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        Editar
-                      </button>
-                      <button
-                        onClick={() => deletePayslip(p.id)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Eliminar
-                      </button>
-                    </div>
+                        <input
+                          type="text"
+                          value={c.label}
+                          onChange={(e) => updateConceptRow(c.id, { label: e.target.value })}
+                          placeholder="Concepto"
+                          className="col-span-5 h-8 bg-[var(--surface)] border border-[var(--border)] rounded px-2 text-xs text-[var(--text)]"
+                        />
+                        <select
+                          value={c.category}
+                          onChange={(e) =>
+                            updateConceptRow(c.id, {
+                              category: e.target.value as PayslipConceptCategory,
+                            })
+                          }
+                          className="col-span-3 h-8 bg-[var(--surface)] border border-[var(--border)] rounded px-1.5 text-[11px] text-[var(--text)]"
+                        >
+                          {(Object.keys(CATEGORY_LABELS) as PayslipConceptCategory[]).map((cat) => (
+                            <option key={cat} value={cat}>
+                              {CATEGORY_LABELS[cat]}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={c.amount}
+                          onChange={(e) =>
+                            updateConceptRow(c.id, { amount: parseFloat(e.target.value) || 0 })
+                          }
+                          className="col-span-3 h-8 bg-[var(--surface)] border border-[var(--border)] rounded px-2 text-xs text-right tabular-nums text-[var(--text)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeConceptRow(c.id)}
+                          className="col-span-1 h-8 inline-flex items-center justify-center text-[var(--text-dim)] hover:text-[var(--danger)] cursor-pointer"
+                          aria-label="Quitar concepto"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
-            );
-          })
-        )}
-      </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-[var(--border)] bg-[var(--bg)]/60 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="px-4 h-9 rounded-[var(--radius-sm)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-5 h-9 rounded-[var(--radius-sm)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-[var(--on-accent)] cursor-pointer"
+              >
+                Guardar nómina
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { ShiftRecord } from '../types/shifts.ts';
+import {
+  auditPayslip,
+  explainPayslipConcept,
+  parsePayslipTextOffline,
+} from './payslipAudit.ts';
+
+// Texto sintético de prueba (cifras ficticias, mismo layout tabular)
+const SYNTHETIC_PAYSLIP_TEXT = `
+COTIZACIONES DEL PERIODO BASE % DESCUENTOS
+CONTING. GENERALES 500,00 4,85 24,25
+DESEMPLEO Y F.P. 500,00 1,65 8,25
+HORAS EXTRAS 0,00 4,70 0,00
+BASE MES I.R.P.F 500,00 2,00 10,00
+CONCEPTOS CANTIDAD PRECIO DEVENGOS DEDUCCIONES
+Salario Base 40,0000 10,000000 400,00
+Plus Nocturnidad 5,0000 1,000000 5,00
+Plus Fin de Semana/Festivos 10,0000 0,500000 5,00
+Servicios Especiales 40,00
+Paga Extra de Julio 40,0000 0,625000 25,00
+Paga Extra de Diciembre 40,0000 0,625000 25,00
+Descuento Seguridad Social 32,50
+Cotiz. Contig. Com. Empresa 120,00
+Cotiz. Desempleo Empresa 25,00
+TOTALES 500,00 42,50
+PERIODO 01/10/26 al 31/10/26
+NETO A PERCIBIR 457,50
+`;
+
+test('parsePayslipTextOffline extrae periodo, conceptos, SS, IRPF y filtra filas de empresa', () => {
+  const draft = parsePayslipTextOffline(SYNTHETIC_PAYSLIP_TEXT, '2026-10-31');
+  assert.equal(draft.month, '2026-10');
+  assert.equal(draft.grossSalary, 500);
+  assert.equal(draft.socialSecurityAmount, 32.5);
+  assert.equal(draft.irpfPercent, 2);
+  assert.equal(draft.irpfAmount, 10);
+  assert.equal(draft.netSalary, 457.5);
+  assert.equal(draft.totalHours, 40);
+  assert.equal(draft.nightHours, 5);
+  assert.equal(draft.holidayHours, 10);
+
+  // No debe incluir cotizaciones de empresa
+  assert.equal(
+    draft.concepts.some((c) => c.label.toLowerCase().includes('empresa')),
+    false
+  );
+  // Debe haber extraído los 6 devengos + 3 deducciones (CG, Desempleo, IRPF)
+  const earnings = draft.concepts.filter((c) => c.category !== 'deduccion');
+  assert.equal(earnings.length, 6);
+});
+
+test('auditPayslip valida OK una nómina cuadrada y detecta descuadre si se altera el neto', () => {
+  const draft = parsePayslipTextOffline(SYNTHETIC_PAYSLIP_TEXT, '2026-10-31');
+  const okReport = auditPayslip(draft);
+  assert.equal(okReport.overall, 'ok');
+  assert.equal(okReport.netDiff, 0);
+
+  const badReport = auditPayslip({ ...draft, netSalary: 440 });
+  assert.equal(badReport.overall, 'error');
+  assert.ok(badReport.checks.some((c) => c.id === 'net_balance' && c.status === 'error'));
+});
+
+test('auditPayslip cruza horas contra turnos registrados del mes y avisa diferencias', () => {
+  const draft = parsePayslipTextOffline(SYNTHETIC_PAYSLIP_TEXT, '2026-10-31');
+  const shifts: ShiftRecord[] = [
+    {
+      id: 'sh1',
+      date: '2026-10-05',
+      startTime: '07:00',
+      endTime: '15:00',
+      breakMinutes: 0,
+      type: 'manana',
+      isHoliday: false,
+      isExtra: false,
+      reminderMinutesBefore: 60,
+    },
+  ];
+  const report = auditPayslip(draft, shifts);
+  assert.ok(report.checks.some((c) => c.id === 'shifts_match' && c.status === 'warn'));
+});
+
+test('explainPayslipConcept devuelve explicación legible en español', () => {
+  const msg = explainPayslipConcept('Plus Nocturnidad', 'nocturnidad');
+  assert.ok(msg.toLowerCase().includes('nocturna'));
+});
