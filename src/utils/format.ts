@@ -148,14 +148,20 @@ export function estimateShiftPay(shift: ShiftRecord, rates: HourlyRates): { gros
   );
 
   let gross = 0;
-  if (shift.isExtra || shift.type === 'extra') {
+  if (shift.customHourlyRate && shift.customHourlyRate > 0) {
+    gross = totalHours * shift.customHourlyRate;
+  } else if (shift.isExtra || shift.type === 'extra') {
     gross = totalHours * (rates.extraHourlyRate || rates.baseHourlyRate);
   } else {
     gross = totalHours * rates.baseHourlyRate;
   }
   gross += nightHours * rates.nightPlusHourly;
-  if (shift.isHoliday) {
+  const dayOfWeek = shift.date ? new Date(`${shift.date}T12:00:00Z`).getUTCDay() : -1;
+  if (shift.isHoliday || dayOfWeek === 0 || dayOfWeek === 6) {
     gross += totalHours * rates.holidayPlusHourly;
+  }
+  if (shift.fixedPay && shift.fixedPay > 0) {
+    gross += shift.fixedPay;
   }
 
   const net = gross * (rates.estimatedNetRatio || 0.82);

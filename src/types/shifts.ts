@@ -12,6 +12,9 @@ export interface ShiftRecord {
   location?: string; // Puesto / servicio / centro (opcional y genérico)
   isHoliday: boolean;
   isExtra: boolean;
+  payMonth?: string; // YYYY-MM (mes de cobro en nómina, ej. mes vencido)
+  customHourlyRate?: number; // €/h especial para este turno
+  fixedPay?: number; // € fijo o plus adicional (ej. viaje / servicio especial)
   reminderMinutesBefore: number; // 0 = sin aviso, 30, 60, 120, 720 (12h)
   notes?: string;
   isDemo?: boolean;

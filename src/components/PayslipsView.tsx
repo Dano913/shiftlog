@@ -97,8 +97,11 @@ export const PayslipsView: React.FC = () => {
   );
 
   const monthShifts = useMemo(
-    () => state.shifts.filter((s) => s.date.startsWith(auditTargetMonth)),
-    [state.shifts, auditTargetMonth]
+    () =>
+      state.shifts.filter((s) =>
+        s.payMonth ? s.payMonth === selectedMonth : s.date.startsWith(auditTargetMonth)
+      ),
+    [state.shifts, selectedMonth, auditTargetMonth]
   );
 
   const auditReport = useMemo(

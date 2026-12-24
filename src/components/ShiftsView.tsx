@@ -67,6 +67,9 @@ export const ShiftsView: React.FC = () => {
   const [location, setLocation] = useState('');
   const [isHoliday, setIsHoliday] = useState(false);
   const [isExtra, setIsExtra] = useState(false);
+  const [payMonth, setPayMonth] = useState('');
+  const [customHourlyRate, setCustomHourlyRate] = useState('');
+  const [fixedPay, setFixedPay] = useState('');
   const [reminderMinutesBefore, setReminderMinutesBefore] = useState(
     state.settings.defaultReminderMinutes ?? 60
   );
@@ -124,10 +127,10 @@ export const ShiftsView: React.FC = () => {
   };
 
   const openNewShiftModal = (targetDate?: string) => {
+    const d =
+      targetDate ?? (selectedMonth === todayISO.slice(0, 7) ? todayISO : `${selectedMonth}-01`);
     setEditingId(null);
-    setDate(
-      targetDate ?? (selectedMonth === todayISO.slice(0, 7) ? todayISO : `${selectedMonth}-01`)
-    );
+    setDate(d);
     setType('manana');
     setStartTime('07:00');
     setEndTime('15:00');
@@ -135,6 +138,9 @@ export const ShiftsView: React.FC = () => {
     setLocation('');
     setIsHoliday(false);
     setIsExtra(false);
+    setPayMonth('');
+    setCustomHourlyRate('');
+    setFixedPay('');
     setReminderMinutesBefore(state.settings.defaultReminderMinutes ?? 60);
     setNotes('');
     setShowModal(true);
@@ -150,6 +156,9 @@ export const ShiftsView: React.FC = () => {
     setLocation(sh.location ?? '');
     setIsHoliday(sh.isHoliday);
     setIsExtra(sh.isExtra);
+    setPayMonth(sh.payMonth ?? '');
+    setCustomHourlyRate(sh.customHourlyRate ? String(sh.customHourlyRate) : '');
+    setFixedPay(sh.fixedPay ? String(sh.fixedPay) : '');
     setReminderMinutesBefore(sh.reminderMinutesBefore);
     setNotes(sh.notes ?? '');
     setShowModal(true);
@@ -157,6 +166,8 @@ export const ShiftsView: React.FC = () => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedRate = parseFloat(customHourlyRate);
+    const parsedFixed = parseFloat(fixedPay);
     const payload = {
       date,
       startTime,
@@ -166,6 +177,9 @@ export const ShiftsView: React.FC = () => {
       location: location.trim() || undefined,
       isHoliday,
       isExtra,
+      payMonth: payMonth.trim() || undefined,
+      customHourlyRate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : undefined,
+      fixedPay: Number.isFinite(parsedFixed) && parsedFixed > 0 ? parsedFixed : undefined,
       reminderMinutesBefore,
       notes: notes.trim() || undefined,
     };
@@ -186,34 +200,38 @@ export const ShiftsView: React.FC = () => {
     [startTime, endTime, breakMinutes]
   );
 
-  const previewPay = useMemo(
-    () =>
-      estimateShiftPay(
-        {
-          id: 'preview',
-          date,
-          startTime,
-          endTime,
-          breakMinutes,
-          type,
-          isHoliday,
-          isExtra,
-          reminderMinutesBefore,
-        },
-        state.settings.rates
-      ),
-    [
-      date,
-      startTime,
-      endTime,
-      breakMinutes,
-      type,
-      isHoliday,
-      isExtra,
-      reminderMinutesBefore,
-      state.settings.rates,
-    ]
-  );
+  const previewPay = useMemo(() => {
+    const parsedRate = parseFloat(customHourlyRate);
+    const parsedFixed = parseFloat(fixedPay);
+    return estimateShiftPay(
+      {
+        id: 'preview',
+        date,
+        startTime,
+        endTime,
+        breakMinutes,
+        type,
+        isHoliday,
+        isExtra,
+        customHourlyRate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : undefined,
+        fixedPay: Number.isFinite(parsedFixed) && parsedFixed > 0 ? parsedFixed : undefined,
+        reminderMinutesBefore,
+      },
+      state.settings.rates
+    );
+  }, [
+    date,
+    startTime,
+    endTime,
+    breakMinutes,
+    type,
+    isHoliday,
+    isExtra,
+    customHourlyRate,
+    fixedPay,
+    reminderMinutesBefore,
+    state.settings.rates,
+  ]);
 
   const monthTotals = useMemo(() => {
     let hours = 0;
@@ -502,6 +520,21 @@ export const ShiftsView: React.FC = () => {
                             Extra
                           </span>
                         )}
+                        {sh.payMonth && sh.payMonth !== sh.date.slice(0, 7) && (
+                          <span className="px-1.5 py-0.5 rounded border border-[var(--active-border)] bg-[var(--active)] text-[var(--accent-text)] text-[10px] font-semibold capitalize">
+                            Cobra {formatMonthLabel(sh.payMonth)}
+                          </span>
+                        )}
+                        {sh.customHourlyRate && (
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--surface-2)] text-[var(--text-muted)] text-[10px] font-semibold tabular-nums">
+                            {sh.customHourlyRate} €/h
+                          </span>
+                        )}
+                        {sh.fixedPay && (
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--surface-2)] text-[var(--text-muted)] text-[10px] font-semibold tabular-nums">
+                            +{sh.fixedPay} €
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-[var(--text-muted)] tabular-nums">
                         <span className="inline-flex items-center gap-1">
@@ -687,6 +720,81 @@ export const ShiftsView: React.FC = () => {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              {/* Cobro especial / mes de cobro */}
+              <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-dim)]">
+                    Cobro en nómina (opcional)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPayMonth(date.slice(0, 7))}
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer ${
+                        payMonth === date.slice(0, 7)
+                          ? 'bg-[var(--active)] border-[var(--active-border)] text-[var(--accent-text)]'
+                          : 'border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      Mismo mes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPayMonth(shiftMonth(date.slice(0, 7), 1))}
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer ${
+                        payMonth === shiftMonth(date.slice(0, 7), 1)
+                          ? 'bg-[var(--active)] border-[var(--active-border)] text-[var(--accent-text)]'
+                          : 'border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      Mes siguiente
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--text-muted)]">
+                      Mes de cobro
+                    </label>
+                    <input
+                      type="month"
+                      value={payMonth}
+                      onChange={(e) => setPayMonth(e.target.value)}
+                      className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--text-muted)]">
+                      Tarifa especial (€/h)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder={`Estándar (${state.settings.rates.baseHourlyRate})`}
+                      value={customHourlyRate}
+                      onChange={(e) => setCustomHourlyRate(e.target.value)}
+                      className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--text)] tabular-nums placeholder:text-[var(--text-dim)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--text-muted)]">
+                      Importe fijo / plus (€)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="Ej. 170"
+                      value={fixedPay}
+                      onChange={(e) => setFixedPay(e.target.value)}
+                      className="w-full h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--text)] tabular-nums placeholder:text-[var(--text-dim)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 

@@ -41,3 +41,31 @@ test('estimateShiftPay aplica plus nocturno, festivo y ratio neto', () => {
   assert.equal(res.gross, 104);
   assert.equal(res.net, 88.4);
 });
+
+test('estimateShiftPay aplica tarifa especial (€/h) e importe fijo (€)', () => {
+  const res = estimateShiftPay(
+    {
+      id: 's2',
+      date: '2026-10-08', // jueves
+      startTime: '18:00',
+      endTime: '22:00',
+      breakMinutes: 0,
+      type: 'guardia',
+      isHoliday: false,
+      isExtra: false,
+      customHourlyRate: 12.5,
+      fixedPay: 20,
+      reminderMinutesBefore: 0,
+    },
+    {
+      baseHourlyRate: 7.63,
+      nightPlusHourly: 0.77,
+      holidayPlusHourly: 0.22,
+      extraHourlyRate: 7.63,
+      estimatedNetRatio: 0.9,
+    }
+  );
+  // 4h * 12.5 + 20 = 70 bruto, 63 neto
+  assert.equal(res.gross, 70);
+  assert.equal(res.net, 63);
+});
