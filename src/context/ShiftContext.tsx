@@ -41,7 +41,9 @@ interface ShiftContextValue {
   clearDemoData: () => void;
   resetAllData: () => void;
   exportBackupJSON: () => string;
-  importBackupJSON: (raw: string) => { ok: boolean; error?: string };
+  importBackupJSON: (
+    raw: string
+  ) => { ok: boolean; error?: string; shiftsCount?: number; payslipsCount?: number };
   syncNow: () => Promise<{ ok: boolean; message: string }>;
   applyPairingCode: (rawCode: string) => Promise<{ ok: boolean; message: string }>;
 }
@@ -442,31 +444,49 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return JSON.stringify(safe, null, 2);
   }, []);
 
-  const importBackupJSON = useCallback((raw: string): { ok: boolean; error?: string } => {
-    try {
-      const parsed = JSON.parse(raw) as Partial<ShiftAppState>;
-      if (!parsed || !Array.isArray(parsed.shifts)) {
-        return { ok: false, error: 'El archivo no tiene formato ShiftLog válido.' };
-      }
-      setState((prev) => {
-        const rates = { ...prev.settings.rates, ...(parsed.settings?.rates ?? {}) };
-        const shifts = parsed.shifts ?? [];
-        const payslips = Array.isArray(parsed.payslips) ? parsed.payslips : [];
+  const importBackupJSON = useCallback(
+    (
+      raw: string
+    ): { ok: boolean; error?: string; shiftsCount?: number; payslipsCount?: number } => {
+      try {
+        const parsed = JSON.parse(raw) as Partial<ShiftAppState>;
+        if (!parsed || (!Array.isArray(parsed.shifts) && !Array.isArray(parsed.payslips))) {
+          return { ok: false, error: 'El archivo no tiene formato Leson válido.' };
+        }
+        const incomingShifts = Array.isArray(parsed.shifts) ? parsed.shifts : [];
+        const incomingPayslips = Array.isArray(parsed.payslips) ? parsed.payslips : [];
+        let finalShiftsCount = incomingShifts.length;
+        let finalPayslipsCount = incomingPayslips.length;
+
+        setState((prev) => {
+          const rates = { ...prev.settings.rates, ...(parsed.settings?.rates ?? {}) };
+          const shifts =
+            incomingShifts.length > 0 ? incomingShifts : prev.shifts;
+          const payslips =
+            incomingPayslips.length > 0 ? incomingPayslips : prev.payslips;
+          finalShiftsCount = shifts.length;
+          finalPayslipsCount = payslips.length;
+          return {
+            ...prev,
+            hasDemoData: false,
+            shifts,
+            payslips,
+            summaryByMonth: computeSummaryByMonth(shifts, payslips, rates),
+            updatedAt: Date.now(),
+            settings: { ...prev.settings, rates },
+          };
+        });
         return {
-          ...prev,
-          hasDemoData: false,
-          shifts,
-          payslips,
-          summaryByMonth: computeSummaryByMonth(shifts, payslips, rates),
-          updatedAt: Date.now(),
-          settings: { ...prev.settings, rates },
+          ok: true,
+          shiftsCount: finalShiftsCount,
+          payslipsCount: finalPayslipsCount,
         };
-      });
-      return { ok: true };
-    } catch {
-      return { ok: false, error: 'JSON inválido.' };
-    }
-  }, []);
+      } catch {
+        return { ok: false, error: 'JSON inválido.' };
+      }
+    },
+    []
+  );
 
   const applyPairingCode = useCallback(
     async (rawCode: string): Promise<{ ok: boolean; message: string }> => {

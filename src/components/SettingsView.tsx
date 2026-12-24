@@ -91,7 +91,9 @@ export const SettingsView: React.FC = () => {
     const text = await file.text();
     const res = importBackupJSON(text);
     setStatusFeedback(
-      res.ok ? 'Copia restaurada correctamente.' : (res.error ?? 'Error al importar.')
+      res.ok
+        ? `Datos cargados correctamente (${res.shiftsCount ?? 0} turnos · ${res.payslipsCount ?? 0} nóminas).`
+        : (res.error ?? 'Error al importar.')
     );
   };
 
@@ -385,62 +387,71 @@ export const SettingsView: React.FC = () => {
         </div>
       </details>
 
-      {/* 5. Copia de seguridad y reinicio (plegado) */}
-      <details className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden group">
-        <summary className="list-none px-4 py-3 flex items-center justify-between gap-2 text-sm font-semibold text-[var(--text)] hover:bg-[var(--surface-2)]/40 transition-colors cursor-pointer select-none">
-          <span className="inline-flex items-center gap-2">
-            <Database className="h-4 w-4 text-[var(--text-muted)]" />
-            Copia de seguridad (.json) y reinicio
+      {/* 5. Subir / descargar todos los datos (eventos + nóminas) */}
+      <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
+            <Database className="h-4 w-4 text-[var(--accent-text)]" />
+            Datos completos (eventos y nóminas)
           </span>
-          <ChevronDown className="h-4 w-4 text-[var(--text-dim)] transition-transform group-open:rotate-180" />
-        </summary>
-        <div className="p-4 pt-3 border-t border-[var(--border)] flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleDownloadBackup}
-            className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--active-border)] px-3.5 text-xs font-semibold text-[var(--text)] transition-colors cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5 text-[var(--accent-text)]" />
-            Exportar JSON
-          </button>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--active-border)] px-3.5 text-xs font-semibold text-[var(--text)] transition-colors">
-            <input
-              type="file"
-              accept="application/json"
-              onChange={(e) => void handleImportBackup(e)}
-              className="sr-only"
-            />
-            <Upload className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-            Importar JSON
-          </label>
-          {state.hasDemoData && (
+          <span className="text-[11px] text-[var(--text-dim)] tabular-nums">
+            {state.shifts.length} turnos · {state.payslips.length} nóminas
+          </span>
+        </div>
+        <div className="p-4 space-y-3">
+          <p className="text-xs text-[var(--text-muted)]">
+            Sube o descarga un archivo <code className="text-[var(--text)]">.json</code> con todos
+            tus eventos/turnos, nóminas y tarifas de una sola vez. Si el archivo solo trae turnos,
+            conserva tus nóminas ya guardadas.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 h-9 rounded-[var(--radius-sm)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 text-xs font-semibold text-[var(--on-accent)] transition-colors">
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleImportBackup(e)}
+                className="sr-only"
+              />
+              <Upload className="h-3.5 w-3.5" />
+              Subir todos los datos (.json)
+            </label>
             <button
               type="button"
-              onClick={clearDemoData}
-              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius-sm)] border border-[var(--active-border)] bg-[var(--active)] px-3.5 text-xs font-semibold text-[var(--accent-text)] cursor-pointer"
+              onClick={handleDownloadBackup}
+              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--active-border)] px-3.5 text-xs font-semibold text-[var(--text)] transition-colors cursor-pointer"
             >
-              Limpiar demo
+              <Download className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+              Descargar copia (.json)
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm('¿Seguro que quieres borrar todos los turnos y nóminas locales?')) {
-                resetAllData();
-              }
-            }}
-            className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius-sm)] border px-3.5 text-xs font-semibold cursor-pointer"
-            style={{
-              backgroundColor: 'var(--danger-bg)',
-              borderColor: 'var(--danger-border)',
-              color: 'var(--danger)',
-            }}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Empezar de cero
-          </button>
+            {state.hasDemoData && (
+              <button
+                type="button"
+                onClick={clearDemoData}
+                className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius-sm)] border border-[var(--active-border)] bg-[var(--active)] px-3.5 text-xs font-semibold text-[var(--accent-text)] cursor-pointer"
+              >
+                Limpiar demo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('¿Seguro que quieres borrar todos los turnos y nóminas locales?')) {
+                  resetAllData();
+                }
+              }}
+              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius-sm)] border px-3 text-xs font-semibold cursor-pointer sm:ml-auto"
+              style={{
+                backgroundColor: 'var(--danger-bg)',
+                borderColor: 'var(--danger-border)',
+                color: 'var(--danger)',
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Empezar de cero
+            </button>
+          </div>
         </div>
-      </details>
+      </section>
     </div>
   );
 };
