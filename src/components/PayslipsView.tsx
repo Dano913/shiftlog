@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Clock,
   Edit3,
-  FileSpreadsheet,
   Info,
   Loader2,
   Moon,
@@ -322,50 +321,41 @@ export const PayslipsView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Cabecera + selector de mes + acciones Subir PDF / Manual */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text)]">
-            Nóminas y Resumen
-          </h1>
-          <p className="text-xs text-[var(--text-dim)]">
-            Lectura y auditoría 100 % offline · desglose y cruce con tus turnos
-          </p>
+      {/* Barra superior en 1 fila: selector de mes + Subir PDF + Manual */}
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-0.5 sm:gap-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => setSelectedMonth(shiftMonth(selectedMonth, -1))}
+            className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer shrink-0"
+            aria-label="Mes anterior"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="min-w-[84px] sm:min-w-[116px] text-center text-xs sm:text-sm font-semibold text-[var(--text)] capitalize truncate px-1">
+            {formatMonthLabel(selectedMonth)}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedMonth(shiftMonth(selectedMonth, 1))}
+            className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer shrink-0"
+            aria-label="Mes siguiente"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-1">
-            <button
-              type="button"
-              onClick={() => setSelectedMonth(shiftMonth(selectedMonth, -1))}
-              className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer"
-              aria-label="Mes anterior"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="min-w-[116px] text-center text-xs sm:text-sm font-semibold text-[var(--text)] capitalize">
-              {formatMonthLabel(selectedMonth)}
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedMonth(shiftMonth(selectedMonth, 1))}
-              className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer"
-              aria-label="Mes siguiente"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             disabled={analyzing}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 text-xs sm:text-sm font-semibold text-[var(--on-accent)] transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1 sm:gap-1.5 h-9 rounded-[var(--radius)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold text-[var(--on-accent)] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             {analyzing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Upload className="h-4 w-4" />
+              <Upload className="h-3.5 w-3.5" />
             )}
             Subir PDF
           </button>
@@ -373,20 +363,20 @@ export const PayslipsView: React.FC = () => {
           <button
             type="button"
             onClick={openManualModal}
-            className="inline-flex items-center gap-1 h-9 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-2)] px-3 text-xs font-semibold text-[var(--text)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 h-9 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-2)] px-2.5 sm:px-3 text-xs font-semibold text-[var(--text)] transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 text-[var(--accent-text)]" />
             Manual
           </button>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/pdf,image/*"
-            className="hidden"
-            onChange={(e) => void handleFileChange(e)}
-          />
         </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/pdf,image/*"
+          className="hidden"
+          onChange={(e) => void handleFileChange(e)}
+        />
       </div>
 
       {/* Opt-in IA solo si el usuario tiene clave configurada en Ajustes */}
@@ -600,40 +590,8 @@ export const PayslipsView: React.FC = () => {
         )}
       </div>
 
-      {/* CONTENIDO PRINCIPAL DEL MES */}
-      {!currentPayslip ? (
-        <div className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-strong)] bg-[var(--surface)] px-5 py-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <FileSpreadsheet className="h-5 w-5 text-[var(--accent-text)] shrink-0" />
-            <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-[var(--text)]">
-                Sin PDF de nómina en {formatMonthLabel(selectedMonth)}
-              </h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                Sube el PDF cuando la recibas para auditar conceptos y contrastar al céntimo.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 text-xs font-semibold text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Subir PDF
-            </button>
-            <button
-              type="button"
-              onClick={openManualModal}
-              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] px-3 text-xs font-semibold text-[var(--text)] transition-colors cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Manual
-            </button>
-          </div>
-        </div>
-      ) : (
+      {/* CONTENIDO DE LA NÓMINA (si existe PDF/registro este mes) */}
+      {currentPayslip && (
         <>
           {/* 1. Resumen del mes (4 KPIs + tira de horas + acciones editar/borrar) */}
           <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">

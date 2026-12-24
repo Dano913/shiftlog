@@ -8,7 +8,6 @@ import {
   KeyRound,
   Moon,
   RefreshCw,
-  Settings,
   Sliders,
   Sun,
   Trash2,
@@ -119,16 +118,6 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="space-y-4 max-w-3xl">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text)] flex items-center gap-2">
-          <Settings className="h-5 w-5 text-[var(--accent-text)]" />
-          Ajustes
-        </h1>
-        <p className="text-xs text-[var(--text-dim)] mt-0.5">
-          Sincronización Personal OS, tarifas, avisos y copias de seguridad.
-        </p>
-      </div>
-
       {statusFeedback && (
         <div className="rounded-[var(--radius)] border border-[var(--active-border)] bg-[var(--active)] px-4 py-2.5 text-xs font-medium text-[var(--accent-text)] flex items-center justify-between gap-2">
           <span>{statusFeedback}</span>

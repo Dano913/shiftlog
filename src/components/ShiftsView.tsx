@@ -257,50 +257,44 @@ export const ShiftsView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Cabecera + selector de mes + botón Nuevo turno */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text)]">
-          Mis Turnos
-        </h1>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedMonth(shiftMonth(selectedMonth, -1));
-                setSelectedDay(null);
-              }}
-              className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer"
-              aria-label="Mes anterior"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="min-w-[116px] text-center text-xs sm:text-sm font-semibold text-[var(--text)] capitalize">
-              {formatMonthLabel(selectedMonth)}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedMonth(shiftMonth(selectedMonth, 1));
-                setSelectedDay(null);
-              }}
-              className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer"
-              aria-label="Mes siguiente"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-
+      {/* Selector de mes + botón Nuevo turno */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-1">
           <button
             type="button"
-            onClick={() => openNewShiftModal(selectedDay ?? undefined)}
-            className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 text-xs sm:text-sm font-semibold text-[var(--on-accent)] transition-colors cursor-pointer"
+            onClick={() => {
+              setSelectedMonth(shiftMonth(selectedMonth, -1));
+              setSelectedDay(null);
+            }}
+            className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer"
+            aria-label="Mes anterior"
           >
-            <Plus className="h-4 w-4" />
-            Nuevo turno
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="min-w-[116px] text-center text-xs sm:text-sm font-semibold text-[var(--text)] capitalize">
+            {formatMonthLabel(selectedMonth)}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedMonth(shiftMonth(selectedMonth, 1));
+              setSelectedDay(null);
+            }}
+            className="w-7 h-7 rounded-[var(--radius-sm)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] transition-colors cursor-pointer"
+            aria-label="Mes siguiente"
+          >
+            <ChevronRight className="h-4 w-4" />
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => openNewShiftModal(selectedDay ?? undefined)}
+          className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 text-xs sm:text-sm font-semibold text-[var(--on-accent)] transition-colors cursor-pointer shrink-0"
+        >
+          <Plus className="h-4 w-4" />
+          Nuevo turno
+        </button>
       </div>
 
       {/* Próximo turno + resumen mensual compacto */}
