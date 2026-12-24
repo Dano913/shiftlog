@@ -140,35 +140,65 @@ export function formatCountdown(targetDate: Date, nowMs = Date.now()): string {
   return `en ${days}d ${remH}h`;
 }
 
-export function estimateShiftPay(shift: ShiftRecord, rates: HourlyRates): { gross: number; net: number } {
+export interface ShiftPayBreakdown {
+  totalHours: number;
+  nightHours: number;
+  weekendOrHoliday: boolean;
+  hourlyRateUsed: number;
+  basePay: number;
+  nightPay: number;
+  holidayPay: number;
+  fixedPay: number;
+  plusesTotal: number;
+  gross: number;
+  net: number;
+}
+
+export function computeShiftPayBreakdown(
+  shift: ShiftRecord,
+  rates: HourlyRates
+): ShiftPayBreakdown {
   const { totalHours, nightHours } = calculateShiftHours(
     shift.startTime,
     shift.endTime,
     shift.breakMinutes
   );
 
-  let gross = 0;
-  if (shift.customHourlyRate && shift.customHourlyRate > 0) {
-    gross = totalHours * shift.customHourlyRate;
-  } else if (shift.isExtra || shift.type === 'extra') {
-    gross = totalHours * (rates.extraHourlyRate || rates.baseHourlyRate);
-  } else {
-    gross = totalHours * rates.baseHourlyRate;
-  }
-  gross += nightHours * rates.nightPlusHourly;
-  const dayOfWeek = shift.date ? new Date(`${shift.date}T12:00:00Z`).getUTCDay() : -1;
-  if (shift.isHoliday || dayOfWeek === 0 || dayOfWeek === 6) {
-    gross += totalHours * rates.holidayPlusHourly;
-  }
-  if (shift.fixedPay && shift.fixedPay > 0) {
-    gross += shift.fixedPay;
-  }
+  const hourlyRateUsed =
+    shift.customHourlyRate && shift.customHourlyRate > 0
+      ? shift.customHourlyRate
+      : shift.isExtra || shift.type === 'extra'
+      ? rates.extraHourlyRate || rates.baseHourlyRate
+      : rates.baseHourlyRate;
 
+  const basePay = totalHours * hourlyRateUsed;
+  const nightPay = nightHours * rates.nightPlusHourly;
+  const dayOfWeek = shift.date ? new Date(`${shift.date}T12:00:00Z`).getUTCDay() : -1;
+  const weekendOrHoliday = shift.isHoliday || dayOfWeek === 0 || dayOfWeek === 6;
+  const holidayPay = weekendOrHoliday ? totalHours * rates.holidayPlusHourly : 0;
+  const fixedPay = shift.fixedPay && shift.fixedPay > 0 ? shift.fixedPay : 0;
+  const plusesTotal = nightPay + holidayPay + fixedPay;
+  const gross = basePay + plusesTotal;
   const net = gross * (rates.estimatedNetRatio || 0.82);
+
   return {
+    totalHours,
+    nightHours,
+    weekendOrHoliday,
+    hourlyRateUsed: Number(hourlyRateUsed.toFixed(4)),
+    basePay: Number(basePay.toFixed(2)),
+    nightPay: Number(nightPay.toFixed(2)),
+    holidayPay: Number(holidayPay.toFixed(2)),
+    fixedPay: Number(fixedPay.toFixed(2)),
+    plusesTotal: Number(plusesTotal.toFixed(2)),
     gross: Number(gross.toFixed(2)),
     net: Number(net.toFixed(2)),
   };
+}
+
+export function estimateShiftPay(shift: ShiftRecord, rates: HourlyRates): { gross: number; net: number } {
+  const b = computeShiftPayBreakdown(shift, rates);
+  return { gross: b.gross, net: b.net };
 }
 
 /** Computes monthly shift + payslip summary exported inside turnos_nominas.json for CashLog */
