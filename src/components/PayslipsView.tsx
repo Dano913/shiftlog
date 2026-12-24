@@ -104,7 +104,12 @@ export const PayslipsView: React.FC = () => {
         .filter((s) =>
           s.payMonth ? s.payMonth === selectedMonth : s.date.startsWith(auditTargetMonth)
         )
-        .sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`)),
+        .sort((a, b) => {
+          const aPrev = a.date.slice(0, 7) < selectedMonth ? 0 : 1;
+          const bPrev = b.date.slice(0, 7) < selectedMonth ? 0 : 1;
+          if (aPrev !== bPrev) return aPrev - bPrev;
+          return `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`);
+        }),
     [state.shifts, selectedMonth, auditTargetMonth]
   );
 
@@ -424,24 +429,196 @@ export const PayslipsView: React.FC = () => {
         </div>
       )}
 
-      {/* CONTENIDO PRINCIPAL DEL MES */}
-      {!currentPayslip ? (
-        <div className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-strong)] bg-[var(--surface)] p-8 text-center space-y-3">
-          <FileSpreadsheet className="h-7 w-7 text-[var(--accent-text)] mx-auto" />
-          <div className="space-y-1 max-w-md mx-auto">
+      {/* 1. Desglose por eventos a cobrar este mes (mes vencido primero) */}
+      <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+          <div>
             <h2 className="text-sm font-semibold text-[var(--text)]">
-              Sin nómina en {formatMonthLabel(selectedMonth)}
+              Eventos a cobrar · {formatMonthLabel(selectedMonth)}
             </h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              Sube el PDF de tu nómina para extraer conceptos, explicar cada línea y auditar los
-              cálculos al céntimo en tu propio dispositivo.
+            <p className="text-[11px] text-[var(--text-dim)]">
+              Mes vencido primero · horas a precio normal + pluses por servicio
             </p>
           </div>
-          <div className="flex items-center justify-center gap-2 pt-1">
+          <div className="inline-flex rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setAuditShiftScope('prev')}
+              className={`px-2 py-0.5 rounded-[4px] font-medium transition-colors cursor-pointer ${
+                auditShiftScope === 'prev'
+                  ? 'bg-[var(--active)] text-[var(--accent-text)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              Turnos mes ant.
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuditShiftScope('same')}
+              className={`px-2 py-0.5 rounded-[4px] font-medium transition-colors cursor-pointer ${
+                auditShiftScope === 'same'
+                  ? 'bg-[var(--active)] text-[var(--accent-text)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              Mismo mes
+            </button>
+          </div>
+        </div>
+
+        {eventBreakdown.rows.length === 0 ? (
+          <div className="px-4 py-4 text-center text-xs text-[var(--text-muted)]">
+            No hay turnos asignados a cobrar en{' '}
+            <span className="capitalize font-medium text-[var(--text)]">
+              {formatMonthLabel(selectedMonth)}
+            </span>
+            . Añádelos en <strong>Turnos</strong> o ajusta su <em>Mes de cobro</em>.
+          </div>
+        ) : (
+          <>
+            <div className="divide-y divide-[var(--border)]">
+              {eventBreakdown.rows.map(({ shift: sh, pay }) => (
+                <div
+                  key={sh.id}
+                  className="px-4 py-2.5 flex items-start justify-between gap-3 hover:bg-[var(--surface-2)]/30 transition-colors"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-semibold text-[var(--text)] tabular-nums">
+                        {formatShortDateWithDay(sh.date)}
+                      </span>
+                      <span className="text-xs sm:text-sm font-medium text-[var(--text)] truncate">
+                        {sh.location || 'Turno'}
+                      </span>
+                      {sh.date.slice(0, 7) < selectedMonth && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--active)] text-[var(--accent-text)] font-medium">
+                          Mes vencido
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span>
+                        {pay.totalHours}h × {pay.hourlyRateUsed.toFixed(2)} € ={' '}
+                        <strong className="text-[var(--text)]">{formatEUR(pay.basePay)}</strong>
+                      </span>
+                      {pay.holidayPay > 0 && <span>· Finde +{formatEUR(pay.holidayPay)}</span>}
+                      {pay.nightPay > 0 && (
+                        <span>
+                          · Noct. {pay.nightHours}h (+{formatEUR(pay.nightPay)})
+                        </span>
+                      )}
+                      {pay.fixedPay > 0 && (
+                        <span className="text-[var(--accent-text)] font-medium">
+                          · Plus +{formatEUR(pay.fixedPay)}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="text-right shrink-0 tabular-nums">
+                    <p className="text-xs sm:text-sm font-bold text-[var(--text)]">
+                      {formatEUR(pay.gross)}
+                    </p>
+                    <p className="text-[10px] text-[var(--text-dim)]">
+                      ~{formatEUR(pay.net)} neto
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Fila de totales + contraste con nómina si existe */}
+            <div className="px-4 py-3 border-t border-[var(--border)] bg-[var(--bg)]/50 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--text-muted)]">
+                  <span>
+                    <strong className="text-[var(--text)]">{eventBreakdown.rows.length}</strong>{' '}
+                    {eventBreakdown.rows.length === 1 ? 'evento' : 'eventos'}
+                  </span>
+                  <span>
+                    <strong className="text-[var(--text)]">{eventBreakdown.totals.hours}h</strong>{' '}
+                    totales
+                  </span>
+                  {eventBreakdown.totals.weekendHours > 0 && (
+                    <span>
+                      <strong className="text-[var(--text)]">
+                        {eventBreakdown.totals.weekendHours}h
+                      </strong>{' '}
+                      finde
+                    </span>
+                  )}
+                  <span>
+                    Base {formatEUR(eventBreakdown.totals.basePay)} + Pluses{' '}
+                    {formatEUR(eventBreakdown.totals.plusesTotal)}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="font-bold text-[var(--accent-text)] text-sm">
+                    ~{formatEUR(eventBreakdown.totals.net)} neto
+                  </span>
+                  <span className="text-[11px] text-[var(--text-dim)] ml-1.5">
+                    ({formatEUR(eventBreakdown.totals.gross)} bruto)
+                  </span>
+                </div>
+              </div>
+
+              {currentPayslip && (
+                <div className="pt-2 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                  <span className="text-[var(--text-muted)]">
+                    Contraste frente a nómina cobrada ({formatEUR(currentPayslip.netSalary)} neto):
+                  </span>
+                  {(() => {
+                    const diffNet = Number(
+                      (currentPayslip.netSalary - eventBreakdown.totals.net).toFixed(2)
+                    );
+                    const isShort = diffNet < -5;
+                    return (
+                      <span
+                        className="font-bold"
+                        style={{
+                          color: isShort
+                            ? 'var(--danger)'
+                            : diffNet > 5
+                            ? 'var(--accent-text)'
+                            : 'var(--text)',
+                        }}
+                      >
+                        {diffNet >= 0 ? '+' : ''}
+                        {formatEUR(diffNet)}{' '}
+                        {isShort
+                          ? '(por debajo de lo estimado)'
+                          : diffNet > 5
+                          ? '(pluses extra / Servicios Especiales)'
+                          : '(cuadra)'}
+                      </span>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* CONTENIDO PRINCIPAL DEL MES */}
+      {!currentPayslip ? (
+        <div className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-strong)] bg-[var(--surface)] px-5 py-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <FileSpreadsheet className="h-5 w-5 text-[var(--accent-text)] shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-[var(--text)]">
+                Sin PDF de nómina en {formatMonthLabel(selectedMonth)}
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Sube el PDF cuando la recibas para auditar conceptos y contrastar al céntimo.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 text-xs font-semibold text-[var(--on-accent)] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 text-xs font-semibold text-[var(--on-accent)] transition-colors cursor-pointer"
             >
               <Upload className="h-3.5 w-3.5" />
               Subir PDF
@@ -449,10 +626,10 @@ export const PayslipsView: React.FC = () => {
             <button
               type="button"
               onClick={openManualModal}
-              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] px-3.5 text-xs font-semibold text-[var(--text)] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] px-3 text-xs font-semibold text-[var(--text)] transition-colors cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
-              Añadir manual
+              Manual
             </button>
           </div>
         </div>
@@ -739,181 +916,6 @@ export const PayslipsView: React.FC = () => {
           )}
         </>
       )}
-
-      {/* 3b. Desglose por eventos a cobrar en el mes seleccionado */}
-      <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
-        <div className="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--text)]">
-              Desglose por eventos · {formatMonthLabel(selectedMonth)}
-            </h2>
-            <p className="text-[11px] text-[var(--text-dim)]">
-              Horas a precio normal + pluses de finde, nocturnidad y complementos por servicio
-            </p>
-          </div>
-          <div className="inline-flex rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setAuditShiftScope('prev')}
-              className={`px-2 py-0.5 rounded-[4px] font-medium transition-colors cursor-pointer ${
-                auditShiftScope === 'prev'
-                  ? 'bg-[var(--active)] text-[var(--accent-text)]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-              }`}
-            >
-              Turnos mes ant.
-            </button>
-            <button
-              type="button"
-              onClick={() => setAuditShiftScope('same')}
-              className={`px-2 py-0.5 rounded-[4px] font-medium transition-colors cursor-pointer ${
-                auditShiftScope === 'same'
-                  ? 'bg-[var(--active)] text-[var(--accent-text)]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-              }`}
-            >
-              Mismo mes
-            </button>
-          </div>
-        </div>
-
-        {eventBreakdown.rows.length === 0 ? (
-          <div className="px-4 py-5 text-center text-xs text-[var(--text-muted)]">
-            No hay turnos asignados a cobrar en{' '}
-            <span className="capitalize font-medium text-[var(--text)]">
-              {formatMonthLabel(selectedMonth)}
-            </span>
-            . Añádelos en <strong>Turnos</strong> o ajusta su <em>Mes de cobro</em>.
-          </div>
-        ) : (
-          <>
-            <div className="divide-y divide-[var(--border)]">
-              {eventBreakdown.rows.map(({ shift: sh, pay }) => (
-                <div
-                  key={sh.id}
-                  className="px-4 py-2.5 flex items-start justify-between gap-3 hover:bg-[var(--surface-2)]/30 transition-colors"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-semibold text-[var(--text)] tabular-nums">
-                        {formatShortDateWithDay(sh.date)}
-                      </span>
-                      <span className="text-xs sm:text-sm font-medium text-[var(--text)] truncate">
-                        {sh.location || 'Turno'}
-                      </span>
-                      {sh.payMonth && sh.payMonth !== sh.date.slice(0, 7) && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--active)] text-[var(--accent-text)] font-medium">
-                          Mes vencido
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-[var(--text-muted)] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span>
-                        {pay.totalHours}h × {pay.hourlyRateUsed.toFixed(2)} € ={' '}
-                        <strong className="text-[var(--text)]">{formatEUR(pay.basePay)}</strong>
-                      </span>
-                      {pay.holidayPay > 0 && (
-                        <span>
-                          · Finde +{formatEUR(pay.holidayPay)}
-                        </span>
-                      )}
-                      {pay.nightPay > 0 && (
-                        <span>
-                          · Noct. {pay.nightHours}h (+{formatEUR(pay.nightPay)})
-                        </span>
-                      )}
-                      {pay.fixedPay > 0 && (
-                        <span className="text-[var(--accent-text)] font-medium">
-                          · Plus +{formatEUR(pay.fixedPay)}
-                        </span>
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="text-right shrink-0 tabular-nums">
-                    <p className="text-xs sm:text-sm font-bold text-[var(--text)]">
-                      {formatEUR(pay.gross)}
-                    </p>
-                    <p className="text-[10px] text-[var(--text-dim)]">
-                      ~{formatEUR(pay.net)} neto
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Fila de totales + contraste con nómina si existe */}
-            <div className="px-4 py-3 border-t border-[var(--border)] bg-[var(--bg)]/50 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--text-muted)]">
-                  <span>
-                    <strong className="text-[var(--text)]">{eventBreakdown.rows.length}</strong>{' '}
-                    {eventBreakdown.rows.length === 1 ? 'evento' : 'eventos'}
-                  </span>
-                  <span>
-                    <strong className="text-[var(--text)]">{eventBreakdown.totals.hours}h</strong>{' '}
-                    totales
-                  </span>
-                  {eventBreakdown.totals.weekendHours > 0 && (
-                    <span>
-                      <strong className="text-[var(--text)]">
-                        {eventBreakdown.totals.weekendHours}h
-                      </strong>{' '}
-                      finde
-                    </span>
-                  )}
-                  <span>
-                    Base {formatEUR(eventBreakdown.totals.basePay)} + Pluses{' '}
-                    {formatEUR(eventBreakdown.totals.plusesTotal)}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="font-bold text-[var(--accent-text)] text-sm">
-                    ~{formatEUR(eventBreakdown.totals.net)} neto
-                  </span>
-                  <span className="text-[11px] text-[var(--text-dim)] ml-1.5">
-                    ({formatEUR(eventBreakdown.totals.gross)} bruto)
-                  </span>
-                </div>
-              </div>
-
-              {currentPayslip && (
-                <div className="pt-2 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-                  <span className="text-[var(--text-muted)]">
-                    Contraste frente a nómina cobrada ({formatEUR(currentPayslip.netSalary)} neto):
-                  </span>
-                  {(() => {
-                    const diffNet = Number(
-                      (currentPayslip.netSalary - eventBreakdown.totals.net).toFixed(2)
-                    );
-                    const isShort = diffNet < -5;
-                    return (
-                      <span
-                        className="font-bold"
-                        style={{
-                          color: isShort
-                            ? 'var(--danger)'
-                            : diffNet > 5
-                            ? 'var(--accent-text)'
-                            : 'var(--text)',
-                        }}
-                      >
-                        {diffNet >= 0 ? '+' : ''}
-                        {formatEUR(diffNet)}{' '}
-                        {isShort
-                          ? '(por debajo de lo estimado)'
-                          : diffNet > 5
-                          ? '(pluses extra / Servicios Especiales)'
-                          : '(cuadra)'}
-                      </span>
-                    );
-                  })()}
-                </div>
-              )}
-            </div>
-          </>
-        )}
-      </div>
 
       {/* 4. Resumen y acumulado anual + historial de meses (integrado) */}
       {sortedPayslips.length > 0 && (
