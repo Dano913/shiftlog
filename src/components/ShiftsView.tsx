@@ -20,6 +20,7 @@ import type { ShiftRecord, ShiftType } from '../types/shifts';
 import { SHIFT_TYPE_META } from '../types/shifts';
 import {
   calculateShiftHours,
+  computeShiftPayBreakdown,
   downloadICSFile,
   estimateShiftPay,
   formatCountdown,
@@ -203,7 +204,7 @@ export const ShiftsView: React.FC = () => {
   const previewPay = useMemo(() => {
     const parsedRate = parseFloat(customHourlyRate);
     const parsedFixed = parseFloat(fixedPay);
-    return estimateShiftPay(
+    return computeShiftPayBreakdown(
       {
         id: 'preview',
         date,
@@ -494,15 +495,14 @@ export const ShiftsView: React.FC = () => {
             <div className="space-y-2">
               {selectedDayShifts.map((sh) => {
                 const meta = SHIFT_TYPE_META[sh.type];
-                const h = calculateShiftHours(sh.startTime, sh.endTime, sh.breakMinutes);
-                const est = estimateShiftPay(sh, state.settings.rates);
+                const pay = computeShiftPayBreakdown(sh, state.settings.rates);
 
                 return (
                   <div
                     key={sh.id}
                     className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2"
                   >
-                    <div className="space-y-0.5 min-w-0">
+                    <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="font-bold text-[var(--text)] tabular-nums">
                           {sh.startTime}–{sh.endTime}
@@ -539,12 +539,12 @@ export const ShiftsView: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-[var(--text-muted)] tabular-nums">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3 w-3 text-[var(--text-dim)]" />
-                          {h.totalHours}h
+                          {pay.totalHours}h
                         </span>
-                        {h.nightHours > 0 && (
+                        {pay.nightHours > 0 && (
                           <span className="inline-flex items-center gap-1">
                             <Moon className="h-3 w-3 text-[var(--accent-text)]" />
-                            {h.nightHours}h noct.
+                            {pay.nightHours}h noct.
                           </span>
                         )}
                         {sh.location && (
@@ -553,10 +553,25 @@ export const ShiftsView: React.FC = () => {
                             {sh.location}
                           </span>
                         )}
-                        <span className="font-semibold text-[var(--accent-text)]">
-                          ~{formatEUR(est.net)}
-                        </span>
                       </div>
+                      <p className="text-[11px] text-[var(--text-dim)] tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span>
+                          Normal: {pay.totalHours}h × {pay.hourlyRateUsed.toFixed(2)} € ={' '}
+                          <strong className="text-[var(--text)]">{formatEUR(pay.basePay)}</strong>
+                        </span>
+                        {pay.holidayPay > 0 && (
+                          <span>· Finde +{formatEUR(pay.holidayPay)}</span>
+                        )}
+                        {pay.nightPay > 0 && (
+                          <span>· Noct. +{formatEUR(pay.nightPay)}</span>
+                        )}
+                        {pay.fixedPay > 0 && (
+                          <span>· Plus +{formatEUR(pay.fixedPay)}</span>
+                        )}
+                        <span className="font-semibold text-[var(--accent-text)]">
+                          → {formatEUR(pay.gross)} bruto (~{formatEUR(pay.net)} neto)
+                        </span>
+                      </p>
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
@@ -834,18 +849,16 @@ export const ShiftsView: React.FC = () => {
                   </label>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
                   <span className="text-[var(--text-muted)]">
                     <strong className="text-[var(--text)]">{previewHours.totalHours}h</strong>
                   </span>
-                  {previewHours.nightHours > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
-                      <Moon className="h-3.5 w-3.5 text-[var(--accent-text)]" />
-                      {previewHours.nightHours}h noct.
-                    </span>
-                  )}
+                  <span className="text-[11px] text-[var(--text-dim)]">
+                    Base {formatEUR(previewPay.basePay)}
+                    {previewPay.plusesTotal > 0 ? ` + Pluses ${formatEUR(previewPay.plusesTotal)}` : ''}
+                  </span>
                   <span className="font-bold text-[var(--accent-text)]">
-                    ~{formatEUR(previewPay.net)}
+                    ~{formatEUR(previewPay.net)} neto
                   </span>
                 </div>
               </div>
