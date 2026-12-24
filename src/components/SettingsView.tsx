@@ -72,16 +72,36 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const handleDownloadBackup = () => {
+  const handleDownloadBackup = async () => {
     const json = exportBackupJSON();
+    const filename = `leson-backup-${new Date().toISOString().slice(0, 10)}.json`;
     const blob = new Blob([json], { type: 'application/json' });
+
+    // En móvil (PWA / iOS / Android), ofrecer hoja nativa de compartir/guardar si está disponible
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        const file = new File([blob], filename, { type: 'application/json' });
+        if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: filename });
+          setStatusFeedback('Copia JSON lista para guardar o compartir.');
+          return;
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        // Fallback a descarga directa
+      }
+    }
+
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `leson-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-    setStatusFeedback('Respaldo JSON descargado correctamente.');
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setStatusFeedback('Copia JSON descargada correctamente.');
   };
 
   const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
