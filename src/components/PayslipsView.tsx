@@ -105,8 +105,8 @@ export const PayslipsView: React.FC = () => {
           s.payMonth ? s.payMonth === selectedMonth : s.date.startsWith(auditTargetMonth)
         )
         .sort((a, b) => {
-          const aDeferred = a.payMonth && a.payMonth !== a.date.slice(0, 7) ? 0 : 1;
-          const bDeferred = b.payMonth && b.payMonth !== b.date.slice(0, 7) ? 0 : 1;
+          const aDeferred = a.date.slice(0, 7) !== auditTargetMonth ? 0 : 1;
+          const bDeferred = b.date.slice(0, 7) !== auditTargetMonth ? 0 : 1;
           if (aDeferred !== bDeferred) return aDeferred - bDeferred;
           return `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`);
         }),
@@ -490,7 +490,7 @@ export const PayslipsView: React.FC = () => {
                       <span className="text-xs sm:text-sm font-medium text-[var(--text)] truncate">
                         {sh.location || 'Turno'}
                       </span>
-                      {sh.payMonth && sh.payMonth !== sh.date.slice(0, 7) && (
+                      {sh.date.slice(0, 7) !== auditTargetMonth && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--active)] text-[var(--accent-text)] font-medium">
                           Mes vencido
                         </span>
