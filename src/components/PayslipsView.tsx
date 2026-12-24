@@ -59,6 +59,7 @@ export const PayslipsView: React.FC = () => {
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
   const [useAiForNext, setUseAiForNext] = useState(false);
+  const [auditShiftScope, setAuditShiftScope] = useState<'prev' | 'same'>('prev');
 
   // Modal de edición / revisión / creación manual
   const [modalOpen, setModalOpen] = useState(false);
@@ -90,14 +91,28 @@ export const PayslipsView: React.FC = () => {
     [state.payslips, selectedMonth]
   );
 
+  const auditTargetMonth = useMemo(
+    () => (auditShiftScope === 'prev' ? shiftMonth(selectedMonth, -1) : selectedMonth),
+    [auditShiftScope, selectedMonth]
+  );
+
   const monthShifts = useMemo(
-    () => state.shifts.filter((s) => s.date.startsWith(selectedMonth)),
-    [state.shifts, selectedMonth]
+    () => state.shifts.filter((s) => s.date.startsWith(auditTargetMonth)),
+    [state.shifts, auditTargetMonth]
   );
 
   const auditReport = useMemo(
-    () => (currentPayslip ? auditPayslip(currentPayslip, monthShifts) : null),
-    [currentPayslip, monthShifts]
+    () =>
+      currentPayslip
+        ? auditPayslip(
+            currentPayslip,
+            monthShifts,
+            auditShiftScope === 'prev'
+              ? `mes anterior · ${formatMonthLabel(auditTargetMonth)}`
+              : formatMonthLabel(auditTargetMonth)
+          )
+        : null,
+    [currentPayslip, monthShifts, auditShiftScope, auditTargetMonth]
   );
 
   // Acumulado anual del año seleccionado
@@ -503,7 +518,7 @@ export const PayslipsView: React.FC = () => {
           {/* 2. Semáforo de Auditoría Offline */}
           {auditReport && auditReport.checks.length > 0 && (
             <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
-              <div className="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-2">
+              <div className="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <ShieldCheck
                     className="h-4 w-4 shrink-0"
@@ -520,8 +535,33 @@ export const PayslipsView: React.FC = () => {
                     Auditoría de cálculos (offline)
                   </h2>
                 </div>
-                <span
-                  className="text-[11px] font-semibold px-2 py-0.5 rounded-[var(--radius-sm)] border"
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="inline-flex rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setAuditShiftScope('prev')}
+                      className={`px-2 py-0.5 rounded-[4px] font-medium transition-colors cursor-pointer ${
+                        auditShiftScope === 'prev'
+                          ? 'bg-[var(--active)] text-[var(--accent-text)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      Turnos mes ant.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuditShiftScope('same')}
+                      className={`px-2 py-0.5 rounded-[4px] font-medium transition-colors cursor-pointer ${
+                        auditShiftScope === 'same'
+                          ? 'bg-[var(--active)] text-[var(--accent-text)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      Mismo mes
+                    </button>
+                  </div>
+                  <span
+                    className="text-[11px] font-semibold px-2 py-0.5 rounded-[var(--radius-sm)] border"
                   style={
                     auditReport.overall === 'error'
                       ? {
@@ -547,7 +587,8 @@ export const PayslipsView: React.FC = () => {
                     : auditReport.overall === 'warn'
                     ? 'Revisar aviso'
                     : 'Todo cuadra'}
-                </span>
+                  </span>
+                </div>
               </div>
 
               <div className="divide-y divide-[var(--border)]">

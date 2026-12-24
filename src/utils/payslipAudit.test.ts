@@ -137,3 +137,49 @@ test('reconstructPdfLinesFromTransforms reconstruye nóminas rotadas 90° en pá
   assert.equal(lines[0], 'Salario Base 40,0000 10,000000 400,00');
   assert.equal(lines[1], 'NETO A PERCIBIR 367,50');
 });
+
+test('parsePayslipTextOffline extrae Locomoción y Gratificación y auditPayslip cuenta sábados/domingos', () => {
+  const text = `
+Salario Base 10,0000 10,000000 100,00
+Plus Fin de Semana/Festivos 10,0000 0,500000 5,00
+Locomocion 150,00
+Gratificacion Mes Anterior 1,00
+Descuento Seguridad Social 10,00
+TOTALES 256,00 10,00
+PERIODO 01/10/26 al 31/10/26
+NETO A PERCIBIR 246,00
+`;
+  const parsed = parsePayslipTextOffline(text, '2026-10-31');
+  assert.equal(parsed.employer, 'Prosegur');
+  assert.ok(parsed.concepts.some((c) => c.label === 'Locomoción' && c.amount === 150));
+  assert.ok(parsed.concepts.some((c) => c.label === 'Gratificación Mes Anterior' && c.amount === 1));
+
+  // Sábado 2026-10-10 (6h) + Domingo 2026-10-11 (4h) = 10h finde sin marcar isHoliday manualmente
+  const weekendShifts: ShiftRecord[] = [
+    {
+      id: 'w1',
+      date: '2026-10-10',
+      startTime: '10:00',
+      endTime: '16:00',
+      breakMinutes: 0,
+      type: 'guardia',
+      isHoliday: false,
+      isExtra: false,
+      reminderMinutesBefore: 60,
+    },
+    {
+      id: 'w2',
+      date: '2026-10-11',
+      startTime: '10:00',
+      endTime: '14:00',
+      breakMinutes: 0,
+      type: 'guardia',
+      isHoliday: false,
+      isExtra: false,
+      reminderMinutesBefore: 60,
+    },
+  ];
+  const report = auditPayslip(parsed, weekendShifts, 'mes anterior');
+  assert.equal(report.overall, 'ok');
+  assert.ok(report.checks.some((c) => c.id === 'shifts_match' && c.status === 'ok'));
+});

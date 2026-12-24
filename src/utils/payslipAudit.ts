@@ -239,6 +239,12 @@ export function explainPayslipConcept(label: string, category: PayslipConceptCat
   if (l.includes('paga extra') || l.includes('prorrata')) {
     return 'Parte proporcional mensual de paga extraordinaria prorrateada.';
   }
+  if (l.includes('locomoci') || l.includes('kilometraj')) {
+    return 'Compensación por desplazamiento o kilometraje realizado en servicio.';
+  }
+  if (l.includes('gratificaci')) {
+    return 'Ajuste o gratificación extraordinaria (habitualmente regularización de mes anterior).';
+  }
   if (l.includes('transporte')) {
     return 'Complemento de desplazamiento/transporte según convenio.';
   }
@@ -274,6 +280,12 @@ const KNOWN_EARNING_PATTERNS: Array<{ pattern: RegExp; canonical: string; catego
     category: 'festivos',
   },
   { pattern: /servicios\s+especiales/i, canonical: 'Servicios Especiales', category: 'complemento' },
+  { pattern: /locomoci[oó]n|kilometraje/i, canonical: 'Locomoción', category: 'complemento' },
+  {
+    pattern: /gratificaci[oó]n(?:\s+mes\s+anterior)?/i,
+    canonical: 'Gratificación Mes Anterior',
+    category: 'complemento',
+  },
   { pattern: /paga\s+extra\s+(?:de\s+)?julio/i, canonical: 'Paga Extra de Julio', category: 'paga_extra' },
   {
     pattern: /paga\s+extra\s+(?:de\s+)?diciembre/i,
@@ -523,7 +535,8 @@ export function auditPayslip(
     | 'extraHours'
     | 'concepts'
   >,
-  monthShifts: ShiftRecord[] = []
+  monthShifts: ShiftRecord[] = [],
+  shiftsPeriodLabel = 'del mes'
 ): PayslipAuditReport {
   const checks: PayslipAuditCheck[] = [];
 
@@ -636,7 +649,9 @@ export function auditPayslip(
       const h = calculateShiftHours(sh.startTime, sh.endTime, sh.breakMinutes);
       shiftTotal += h.totalHours;
       shiftNight += h.nightHours;
-      if (sh.isHoliday) shiftHoliday += h.totalHours;
+      const dayOfWeek = new Date(`${sh.date}T12:00:00Z`).getUTCDay();
+      const isWeekendOrHoliday = sh.isHoliday || dayOfWeek === 0 || dayOfWeek === 6;
+      if (isWeekendOrHoliday) shiftHoliday += h.totalHours;
     }
     shiftTotal = round2(shiftTotal);
     shiftNight = round2(shiftNight);
@@ -667,14 +682,14 @@ export function auditPayslip(
       checks.push({
         id: 'shifts_match',
         status: 'ok',
-        title: `Cuadra con tus ${monthShifts.length} turnos del mes`,
-        detail: `Horas totales (${shiftTotal}h) y nocturnas (${shiftNight}h) coinciden con la nómina.`,
+        title: `Cuadra con tus ${monthShifts.length} turnos (${shiftsPeriodLabel})`,
+        detail: `Totales (${shiftTotal}h), nocturnas (${shiftNight}h) y finde/festivos (${shiftHoliday}h) coinciden.`,
       });
     } else {
       checks.push({
         id: 'shifts_match',
         status: 'warn',
-        title: 'Diferencia frente a tus turnos registrados',
+        title: `Diferencia frente a tus ${monthShifts.length} turnos (${shiftsPeriodLabel})`,
         detail: issues.join(' · '),
       });
     }
