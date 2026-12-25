@@ -8,8 +8,14 @@ import type {
   ShiftTab,
 } from '../types/shifts';
 import { SHIFT_TYPE_META } from '../types/shifts';
-import { createEmptyShiftState, createInitialShiftState, DEFAULT_RATES } from '../data/defaults';
+import { createEmptyShiftState, DEFAULT_RATES } from '../data/defaults';
 import { computeSummaryByMonth, getShiftStartDate, toYearMonth, uid } from '../utils/format';
+import {
+  clearPersistedState,
+  loadPersistedState,
+  requestPersistentStorage,
+  savePersistedState,
+} from '../utils/persistence';
 import { mergeShiftStates, pullShiftsSync, pushShiftsSync } from '../utils/sync';
 import { SESSION_KEYS, pairSyncDevice, readSessionValue, writeSessionValue } from '../utils/syncCrypto';
 
@@ -66,36 +72,54 @@ function applySessionSecrets(state: ShiftAppState): ShiftAppState {
   };
 }
 
+function sanitizePersistedState(parsed: Partial<ShiftAppState>): ShiftAppState {
+  const base = createEmptyShiftState();
+  const parsedSettings = (parsed.settings ?? {}) as Partial<ShiftSettings>;
+  const rates: HourlyRates = {
+    ...DEFAULT_RATES,
+    ...(parsedSettings.rates ?? {}),
+  };
+  const shifts = (Array.isArray(parsed.shifts) ? parsed.shifts : []).filter((s) => !s.isDemo);
+  const payslips = (Array.isArray(parsed.payslips) ? parsed.payslips : []).filter((p) => !p.isDemo);
+  return {
+    ...base,
+    ...parsed,
+    module: 'shifts',
+    hasDemoData: false,
+    shifts,
+    payslips,
+    summaryByMonth: computeSummaryByMonth(shifts, payslips, rates),
+    settings: {
+      ...base.settings,
+      ...parsedSettings,
+      rates,
+      githubToken: undefined,
+      gistId: undefined,
+      aiApiKey: undefined,
+    },
+  };
+}
+
+function writeLocalStorageSafe(state: ShiftAppState): boolean {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizePersistedState(state)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function loadState(): ShiftAppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return applySessionSecrets(createInitialShiftState());
+    if (!raw) return applySessionSecrets(createEmptyShiftState());
     const parsed = JSON.parse(raw) as Partial<ShiftAppState>;
     if (!parsed || !Array.isArray(parsed.shifts)) {
-      return applySessionSecrets(createInitialShiftState());
+      return applySessionSecrets(createEmptyShiftState());
     }
-    const base = createEmptyShiftState();
-    const parsedSettings = (parsed.settings ?? {}) as Partial<ShiftSettings>;
-    const rates: HourlyRates = {
-      ...DEFAULT_RATES,
-      ...(parsedSettings.rates ?? {}),
-    };
-    const shifts = parsed.shifts;
-    const payslips = Array.isArray(parsed.payslips) ? parsed.payslips : [];
-    return applySessionSecrets({
-      ...base,
-      ...parsed,
-      shifts,
-      payslips,
-      summaryByMonth: computeSummaryByMonth(shifts, payslips, rates),
-      settings: {
-        ...base.settings,
-        ...parsedSettings,
-        rates,
-      },
-    });
+    return applySessionSecrets(sanitizePersistedState(parsed));
   } catch {
-    return applySessionSecrets(createInitialShiftState());
+    return applySessionSecrets(createEmptyShiftState());
   }
 }
 
@@ -135,20 +159,31 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const syncVersionRef = useRef<number | null>(null);
 
   useEffect(() => {
+    let active = true;
+    if (stateRef.current.shifts.length === 0 && stateRef.current.payslips.length === 0) {
+      void loadPersistedState<ShiftAppState>().then((backup) => {
+        if (!active || !backup) return;
+        const clean = sanitizePersistedState(backup);
+        if (clean.shifts.length === 0 && clean.payslips.length === 0) return;
+        if (stateRef.current.shifts.length > 0 || stateRef.current.payslips.length > 0) return;
+        const restored = applySessionSecrets(clean);
+        skipNextPushRef.current = true;
+        setState(restored);
+        writeLocalStorageSafe(restored);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     writeSessionValue(AI_KEY_SESSION, state.settings.aiApiKey?.trim() ?? '');
-    try {
-      const persisted = {
-        ...state,
-        settings: {
-          ...state.settings,
-          githubToken: undefined,
-          gistId: undefined,
-          aiApiKey: undefined,
-        },
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
-    } catch {
-      // ignore quota errors
+    const persisted = sanitizePersistedState(state);
+    writeLocalStorageSafe(persisted);
+    void savePersistedState(persisted);
+    if (persisted.shifts.length > 0 || persisted.payslips.length > 0) {
+      void requestPersistentStorage();
     }
   }, [state]);
 
@@ -428,7 +463,10 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [mutate]);
 
   const resetAllData = useCallback(() => {
-    setState((prev) => createEmptyShiftState(prev.settings));
+    const empty = createEmptyShiftState(stateRef.current.settings);
+    setState(empty);
+    writeLocalStorageSafe(empty);
+    void clearPersistedState();
   }, []);
 
   const exportBackupJSON = useCallback(() => {
@@ -453,33 +491,35 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (!parsed || (!Array.isArray(parsed.shifts) && !Array.isArray(parsed.payslips))) {
           return { ok: false, error: 'El archivo no tiene formato Leson válido.' };
         }
-        const incomingShifts = Array.isArray(parsed.shifts) ? parsed.shifts : [];
-        const incomingPayslips = Array.isArray(parsed.payslips) ? parsed.payslips : [];
-        let finalShiftsCount = incomingShifts.length;
-        let finalPayslipsCount = incomingPayslips.length;
-
-        setState((prev) => {
-          const rates = { ...prev.settings.rates, ...(parsed.settings?.rates ?? {}) };
-          const shifts =
-            incomingShifts.length > 0 ? incomingShifts : prev.shifts;
-          const payslips =
-            incomingPayslips.length > 0 ? incomingPayslips : prev.payslips;
-          finalShiftsCount = shifts.length;
-          finalPayslipsCount = payslips.length;
-          return {
-            ...prev,
-            hasDemoData: false,
-            shifts,
-            payslips,
-            summaryByMonth: computeSummaryByMonth(shifts, payslips, rates),
-            updatedAt: Date.now(),
-            settings: { ...prev.settings, rates },
-          };
-        });
+        const incomingShifts = (Array.isArray(parsed.shifts) ? parsed.shifts : []).filter(
+          (s) => !s.isDemo
+        );
+        const incomingPayslips = (Array.isArray(parsed.payslips) ? parsed.payslips : []).filter(
+          (p) => !p.isDemo
+        );
+        const prev = stateRef.current;
+        const rates = { ...prev.settings.rates, ...(parsed.settings?.rates ?? {}) };
+        const shifts = incomingShifts.length > 0 ? incomingShifts : prev.shifts.filter((s) => !s.isDemo);
+        const payslips =
+          incomingPayslips.length > 0 ? incomingPayslips : prev.payslips.filter((p) => !p.isDemo);
+        const nextState: ShiftAppState = {
+          ...prev,
+          hasDemoData: false,
+          shifts,
+          payslips,
+          summaryByMonth: computeSummaryByMonth(shifts, payslips, rates),
+          updatedAt: Date.now(),
+          settings: { ...prev.settings, rates },
+        };
+        const persisted = sanitizePersistedState(nextState);
+        writeLocalStorageSafe(persisted);
+        void savePersistedState(persisted);
+        void requestPersistentStorage();
+        setState(nextState);
         return {
           ok: true,
-          shiftsCount: finalShiftsCount,
-          payslipsCount: finalPayslipsCount,
+          shiftsCount: shifts.length,
+          payslipsCount: payslips.length,
         };
       } catch {
         return { ok: false, error: 'JSON inválido.' };
