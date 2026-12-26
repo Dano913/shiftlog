@@ -499,6 +499,10 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         );
         const prev = stateRef.current;
         const rates = { ...prev.settings.rates, ...(parsed.settings?.rates ?? {}) };
+        const paidByMonth = {
+          ...(prev.settings.paidByMonth ?? {}),
+          ...(parsed.settings?.paidByMonth ?? {}),
+        };
         const shifts = incomingShifts.length > 0 ? incomingShifts : prev.shifts.filter((s) => !s.isDemo);
         const payslips =
           incomingPayslips.length > 0 ? incomingPayslips : prev.payslips.filter((p) => !p.isDemo);
@@ -509,7 +513,7 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           payslips,
           summaryByMonth: computeSummaryByMonth(shifts, payslips, rates),
           updatedAt: Date.now(),
-          settings: { ...prev.settings, rates },
+          settings: { ...prev.settings, rates, paidByMonth },
         };
         const persisted = sanitizePersistedState(nextState);
         writeLocalStorageSafe(persisted);

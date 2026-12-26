@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -53,6 +53,7 @@ export const PayslipsView: React.FC = () => {
     addPayslip,
     updatePayslip,
     deletePayslip,
+    updateSettings,
   } = useShifts();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -91,6 +92,36 @@ export const PayslipsView: React.FC = () => {
     () => state.payslips.find((p) => p.month === selectedMonth),
     [state.payslips, selectedMonth]
   );
+
+  const savedPaidAmount = state.settings.paidByMonth?.[selectedMonth];
+  const effectivePaidAmount =
+    typeof savedPaidAmount === 'number' && Number.isFinite(savedPaidAmount)
+      ? savedPaidAmount
+      : currentPayslip && currentPayslip.netSalary > 0
+      ? currentPayslip.netSalary
+      : null;
+
+  const [paidInput, setPaidInput] = useState<string>(() =>
+    effectivePaidAmount !== null ? effectivePaidAmount.toFixed(2) : ''
+  );
+
+  useEffect(() => {
+    setPaidInput(effectivePaidAmount !== null ? effectivePaidAmount.toFixed(2) : '');
+  }, [selectedMonth, effectivePaidAmount]);
+
+  const commitPaidAmount = (raw: string) => {
+    const trimmed = raw.trim().replace(',', '.');
+    const nextMap = { ...(state.settings.paidByMonth ?? {}) };
+    if (!trimmed) {
+      delete nextMap[selectedMonth];
+      updateSettings({ paidByMonth: nextMap });
+      return;
+    }
+    const parsed = parseFloat(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    nextMap[selectedMonth] = Number(parsed.toFixed(2));
+    updateSettings({ paidByMonth: nextMap });
+  };
 
   const auditTargetMonth = useMemo(
     () => (auditShiftScope === 'prev' ? shiftMonth(selectedMonth, -1) : selectedMonth),
@@ -552,39 +583,100 @@ export const PayslipsView: React.FC = () => {
                 </div>
               </div>
 
-              {currentPayslip && (
-                <div className="pt-2 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-                  <span className="text-[var(--text-muted)]">
-                    Contraste frente a nómina cobrada ({formatEUR(currentPayslip.netSalary)} neto):
-                  </span>
-                  {(() => {
-                    const diffNet = Number(
-                      (currentPayslip.netSalary - eventBreakdown.totals.net).toFixed(2)
-                    );
-                    const isShort = diffNet < -5;
-                    return (
-                      <span
-                        className="font-bold"
-                        style={{
-                          color: isShort
-                            ? 'var(--danger)'
-                            : diffNet > 5
-                            ? 'var(--accent-text)'
-                            : 'var(--text)',
-                        }}
-                      >
-                        {diffNet >= 0 ? '+' : ''}
-                        {formatEUR(diffNet)}{' '}
-                        {isShort
-                          ? '(por debajo de lo estimado)'
-                          : diffNet > 5
-                          ? '(pluses extra / Servicios Especiales)'
-                          : '(cuadra)'}
+              {/* Ingresado en nómina + resta y aviso de descuadre */}
+              <div className="pt-2.5 border-t border-[var(--border)] space-y-2">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commitPaidAmount(paidInput);
+                  }}
+                  className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <label
+                    htmlFor="paid-amount-input"
+                    className="font-medium text-[var(--text-muted)]"
+                  >
+                    Ingresado en nómina (neto)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative">
+                      <input
+                        id="paid-amount-input"
+                        type="text"
+                        inputMode="decimal"
+                        value={paidInput}
+                        onChange={(e) => setPaidInput(e.target.value)}
+                        onBlur={() => commitPaidAmount(paidInput)}
+                        placeholder="0,00"
+                        className="w-28 h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] pl-2.5 pr-6 text-right text-xs font-semibold text-[var(--text)] tabular-nums focus:outline-none focus:border-[var(--accent)]"
+                      />
+                      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-[var(--text-dim)]">
+                        €
                       </span>
-                    );
-                  })()}
-                </div>
-              )}
+                    </div>
+                    <button
+                      type="submit"
+                      className="h-8 px-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--active-border)] hover:text-[var(--accent-text)] text-[11px] font-semibold text-[var(--text-muted)] transition-colors cursor-pointer"
+                    >
+                      OK
+                    </button>
+                  </div>
+                </form>
+
+                {(() => {
+                  const typedNum = parseFloat(paidInput.trim().replace(',', '.'));
+                  const paidVal =
+                    paidInput.trim() !== '' && Number.isFinite(typedNum) && typedNum >= 0
+                      ? Number(typedNum.toFixed(2))
+                      : effectivePaidAmount;
+                  if (paidVal === null || paidVal <= 0) return null;
+
+                  const diffNet = Number((paidVal - eventBreakdown.totals.net).toFixed(2));
+                  const isShort = diffNet < -5;
+                  const isOver = diffNet > 5;
+
+                  return (
+                    <div
+                      className="rounded-[var(--radius-sm)] border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums"
+                      style={
+                        isShort
+                          ? {
+                              backgroundColor: 'var(--danger-bg)',
+                              borderColor: 'var(--danger-border)',
+                              color: 'var(--danger)',
+                            }
+                          : isOver
+                          ? {
+                              backgroundColor: 'var(--active)',
+                              borderColor: 'var(--active-border)',
+                              color: 'var(--accent-text)',
+                            }
+                          : {
+                              backgroundColor: 'var(--surface)',
+                              borderColor: 'var(--border)',
+                              color: 'var(--text)',
+                            }
+                      }
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-semibold">
+                        {isShort ? (
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        {isShort
+                          ? `Descuadre: faltan ${formatEUR(Math.abs(diffNet))}`
+                          : isOver
+                          ? `Por encima: +${formatEUR(diffNet)}`
+                          : `Cuadra (${diffNet >= 0 ? '+' : ''}${formatEUR(diffNet)})`}
+                      </span>
+                      <span className="text-[11px] opacity-85">
+                        {formatEUR(paidVal)} − {formatEUR(eventBreakdown.totals.net)} est.
+                      </span>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
           </>
         )}

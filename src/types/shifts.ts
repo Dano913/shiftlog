@@ -84,6 +84,7 @@ export interface ShiftSettings {
   notificationsEnabled: boolean;
   defaultReminderMinutes: number;
   rates: HourlyRates;
+  paidByMonth?: Record<string, number>; // Neto ingresado en nómina por mes (YYYY-MM -> €)
   githubToken?: string; // Local only
   gistId?: string; // Shared GitHub Gist ID
   aiApiKey?: string; // Local only (Groq gsk_*, Gemini AIza*/AQ.*, OpenRouter, OpenAI)
