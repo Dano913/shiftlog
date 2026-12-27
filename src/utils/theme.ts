@@ -7,7 +7,7 @@ export function normalizeTheme(value: unknown): ThemeMode {
 }
 
 export function getThemeColor(theme: ThemeMode): string {
-  return theme === 'light' ? '#f5f0e6' : '#0a0a0a';
+  return theme === 'light' ? '#f5f0e6' : '#080704';
 }
 
 export function readStoredTheme(storage?: Pick<Storage, 'getItem'> | null): ThemeMode {

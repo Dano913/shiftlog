@@ -16,7 +16,7 @@ test('normalizeTheme devuelve dark por defecto y acepta light', () => {
 });
 
 test('getThemeColor devuelve negro en oscuro y beige en claro', () => {
-  assert.equal(getThemeColor('dark'), '#0a0a0a');
+  assert.equal(getThemeColor('dark'), '#080704');
   assert.equal(getThemeColor('light'), '#f5f0e6');
 });
 

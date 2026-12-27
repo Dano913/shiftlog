@@ -28,8 +28,8 @@ export default defineConfig({
         short_name: 'Leson',
         description:
           'Programa tus turnos laborales con avisos y analiza tus nóminas mensuales para desglosar horas, pluses e impuestos.',
-        theme_color: '#0a0a0a',
-        background_color: '#0a0a0a',
+        theme_color: '#080704',
+        background_color: '#080704',
         display: 'standalone',
         orientation: 'any',
         lang: 'es',

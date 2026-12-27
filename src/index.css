@@ -3,13 +3,13 @@
 :root {
   color-scheme: dark;
 
-  /* Superficies y bordes — Plano/minimalista negro + grises neutros */
-  --bg: #0a0a0a;
-  --surface: #121212;
-  --surface-2: #181818;
-  --surface-3: #222222;
-  --border: #262626;
-  --border-strong: #3f3f46;
+  /* Superficies y bordes — Oscuro profundo con sutil matiz ámbar/oro */
+  --bg: #080704;
+  --surface: #100e08;
+  --surface-2: #17140c;
+  --surface-3: #201c11;
+  --border: #252014;
+  --border-strong: #423922;
 
   /* Texto */
   --text: #f5f5f4;
