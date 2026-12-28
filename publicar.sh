@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+REMOTE_URL="$(git remote get-url origin)"
 npm run build
 touch dist/.nojekyll
 
@@ -13,6 +14,6 @@ cd "$TMP_DIR"
 git init -b gh-pages >/dev/null
 git add -A
 git commit -m "Deploy ShiftLog to GitHub Pages ($(date '+%Y-%m-%d %H:%M'))" >/dev/null
-git push --force "https://github.com/Dano913/shiftlog.git" gh-pages
+git push --force "$REMOTE_URL" gh-pages
 
 echo "OK: ShiftLog publicado en GitHub Pages (https://dano913.github.io/shiftlog/)"
