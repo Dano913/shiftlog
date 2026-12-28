@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#080704" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Sentry" />
+    <meta
+      name="description"
+      content="Sentry — Programador de turnos laborales y análisis de nóminas mensuales."
+    />
+    <title>Sentry — Turnos y Nóminas</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('leson_theme');
+          if (t === 'light') {
+            document.documentElement.dataset.theme = 'light';
+            document.documentElement.classList.remove('dark');
+            var m = document.querySelector('meta[name="theme-color"]');
+            if (m) m.setAttribute('content', '#f5f0e6');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-1cm1uTse.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BEF6bzzk.css">
+  <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
+  <body class="antialiased">
+    <div id="root"></div>
+  </body>
+</html>
