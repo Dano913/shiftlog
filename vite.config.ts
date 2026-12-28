@@ -11,11 +11,11 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: [
-        'icon.svg',
-        'leson-globe-192.png',
-        'leson-globe-512.png',
-        'leson-globe-maskable-512.png',
-        'leson-globe-apple.png',
+        'icons/icon.svg',
+        'icons/icon-192.png',
+        'icons/icon-512.png',
+        'icons/icon-maskable-512.png',
+        'icons/apple-touch-icon.png',
       ],
       workbox: {
         skipWaiting: true,
@@ -24,8 +24,8 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
       manifest: {
-        name: 'Leson — Turnos y Nóminas',
-        short_name: 'Leson',
+        name: 'Sentry — Turnos y Nóminas',
+        short_name: 'Sentry',
         description:
           'Programa tus turnos laborales con avisos y analiza tus nóminas mensuales para desglosar horas, pluses e impuestos.',
         theme_color: '#080704',
@@ -35,19 +35,19 @@ export default defineConfig({
         lang: 'es',
         icons: [
           {
-            src: 'leson-globe-192.png',
+            src: 'icons/icon-192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: 'leson-globe-512.png',
+            src: 'icons/icon-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: 'leson-globe-maskable-512.png',
+            src: 'icons/icon-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',

@@ -13,7 +13,7 @@ cp -r dist/. "$TMP_DIR"/
 cd "$TMP_DIR"
 git init -b gh-pages >/dev/null
 git add -A
-git commit -m "Deploy ShiftLog to GitHub Pages ($(date '+%Y-%m-%d %H:%M'))" >/dev/null
+git commit -m "Deploy Sentry to GitHub Pages ($(date '+%Y-%m-%d %H:%M'))" >/dev/null
 git push --force "$REMOTE_URL" gh-pages
 
-echo "OK: ShiftLog publicado en GitHub Pages (https://dano913.github.io/shiftlog/)"
+echo "OK: Sentry publicado en GitHub Pages (https://dano913.github.io/shiftlog/)"

@@ -259,7 +259,7 @@ export function buildShiftsICS(shifts: ShiftRecord[]): string {
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Leson//Turnos Laborales//ES',
+    'PRODID:-//Sentry//Turnos Laborales//ES',
     'CALSCALE:GREGORIAN',
   ];
 

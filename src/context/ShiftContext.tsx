@@ -352,7 +352,7 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const sendTestNotification = useCallback(() => {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     try {
-      new Notification('Leson · Aviso de prueba', {
+      new Notification('Sentry · Aviso de prueba', {
         body: 'Las notificaciones de turnos están activas en este dispositivo.',
       });
     } catch {
@@ -489,7 +489,7 @@ export const ShiftProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         const parsed = JSON.parse(raw) as Partial<ShiftAppState>;
         if (!parsed || (!Array.isArray(parsed.shifts) && !Array.isArray(parsed.payslips))) {
-          return { ok: false, error: 'El archivo no tiene formato Leson válido.' };
+          return { ok: false, error: 'El archivo no tiene formato Sentry válido.' };
         }
         const incomingShifts = (Array.isArray(parsed.shifts) ? parsed.shifts : []).filter(
           (s) => !s.isDemo

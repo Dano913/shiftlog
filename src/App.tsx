@@ -49,13 +49,13 @@ const AppShell: React.FC = () => {
           <div className="flex items-center justify-between gap-2 px-1">
             <div className="flex items-center gap-2.5 min-w-0">
               <img
-                src="./leson-globe-192.png?v=2"
-                alt="Leson"
-                className="h-9 w-9 rounded-[var(--radius-sm)] border border-[var(--border)] shrink-0"
+                src="./icons/icon.svg"
+                alt=""
+                className="h-9 w-9 rounded-[var(--radius-sm)] shrink-0"
               />
               <div className="min-w-0">
                 <p className="text-base font-bold leading-tight text-[var(--text)] truncate">
-                  Leson
+                  Sentry
                 </p>
                 <p className="text-[11px] text-[var(--text-dim)] truncate">Turnos y Nóminas</p>
               </div>
@@ -113,12 +113,12 @@ const AppShell: React.FC = () => {
       <header className="md:hidden sticky top-0 z-20 flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5">
         <div className="flex items-center gap-2.5">
           <img
-            src="./leson-globe-192.png?v=2"
-            alt="Leson"
-            className="h-8 w-8 rounded-[var(--radius-sm)] border border-[var(--border)]"
+            src="./icons/icon.svg"
+            alt=""
+            className="h-8 w-8 rounded-[var(--radius-sm)] shrink-0"
           />
           <div>
-            <p className="text-sm font-bold leading-tight text-[var(--text)]">Leson</p>
+            <p className="text-sm font-bold leading-tight text-[var(--text)]">Sentry</p>
             <p className="text-[10px] text-[var(--text-dim)]">Turnos y Nóminas</p>
           </div>
         </div>

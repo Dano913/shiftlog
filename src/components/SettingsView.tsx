@@ -73,7 +73,7 @@ export const SettingsView: React.FC = () => {
 
   const handleDownloadBackup = async () => {
     const json = exportBackupJSON();
-    const filename = `leson-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const filename = `sentry-backup-${new Date().toISOString().slice(0, 10)}.json`;
     const blob = new Blob([json], { type: 'application/json' });
 
     // En móvil (PWA / iOS / Android), ofrecer hoja nativa de compartir/guardar si está disponible
